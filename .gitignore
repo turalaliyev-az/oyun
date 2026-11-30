@@ -1,0 +1,11 @@
+# Python
+.venv/
+__pycache__/
+*.pyc
+
+# C++ yığılma qovluğu
+cpp/build/
+build/
+
+# Yerli rekordlar
+rekordlar.txt
