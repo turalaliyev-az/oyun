@@ -8,6 +8,16 @@ qolların özü idarəetmədir.
 | Python | `oyun.py` | Refleks Arenası | MediaPipe Pose Landmarker |
 | C++ | [`cpp/`](cpp/README.md) | Hərəkət: Refleks Arenası, Meteor Yağışı, Kristal Kəsici, Poza Ustası. İdman: Top saxla, Məşqçi, Divardan keç, Qapıçı, Balans. Oyun nəzəriyyəsi: Məhbus Dilemması, Daş-Qayçı-Kağız, Nim | RTMPose-s + OpenCV DNN |
 
+## Hazır proqramı yüklə
+
+[Releases](https://github.com/turalaliyev-az/oyun/releases/latest) səhifəsindən:
+
+- **Windows 10/11:** `ReflexArena-Windows-x64.zip` — açın və `reflex_arena.exe`-ni işə salın
+  (SmartScreen xəbərdarlıq etsə: "Ətraflı məlumat" → "Hər halda işə sal"). Ətraflı: zip-in içindəki `OXU.txt`.
+- **Linux:** `ReflexArena-x86_64.AppImage` — `chmod +x ReflexArena-x86_64.AppImage` və işə salın.
+
+Yalnız veb-kamera lazımdır, başqa heç nə quraşdırmaq lazım deyil.
+
 ## Python versiyası
 
 ```bash
