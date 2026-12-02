@@ -26,11 +26,28 @@ public:
 
     // true: oyun əl kursorlarını özü çəkir (məs. kəsici bıçaq izi)
     virtual bool drawsOwnCursors() const { return false; }
+    // Kateqoriya: 0 = hərəkət oyunları, 1 = oyun nəzəriyyəsi, 2 = idman
+    virtual int category() const { return 0; }
+    // Oyun zamanı basılan düymələr (rəqəmlər: seçimlərin klaviatura alternativi)
+    virtual void onKey(int key) { (void)key; }
+    // Nəticə ekranında göstərilən izah (məs. öyrənilən dərs)
+    virtual std::string resultNote() const { return ""; }
 };
 
+// Hərəkət oyunları
 std::unique_ptr<Game> makeReflexGame();
 std::unique_ptr<Game> makeMeteorGame();
 std::unique_ptr<Game> makeSlicerGame();
 std::unique_ptr<Game> makePoseGame();
+// Oyun nəzəriyyəsi
+std::unique_ptr<Game> makeDilemmaGame();
+std::unique_ptr<Game> makeRpsGame();
+std::unique_ptr<Game> makeNimGame();
+// İdman
+std::unique_ptr<Game> makeKeepyGame();
+std::unique_ptr<Game> makeTrainerGame();
+std::unique_ptr<Game> makeWallGame();
+std::unique_ptr<Game> makeGoalieGame();
+std::unique_ptr<Game> makeBalanceGame();
 
 }  // namespace ra

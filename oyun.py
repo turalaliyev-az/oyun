@@ -131,9 +131,19 @@ def get_hand_point(landmarks, wrist_idx, index_idx, w, h):
     return np.array([nx * w, ny * h], dtype=np.float32)
 
 
+def open_camera():
+    # 0 nömrəli kamera yoxdursa (məs. USB kamera qopub başqa nömrə alıb), işləyən ilkini tap
+    for idx in range(10):
+        cap = cv2.VideoCapture(idx)
+        if cap.isOpened() and cap.read()[0]:
+            return cap
+        cap.release()
+    return None
+
+
 def main():
-    cap = cv2.VideoCapture(0)
-    if not cap.isOpened():
+    cap = open_camera()
+    if cap is None:
         print("Xeta: Kamera acilmadi.")
         return
 

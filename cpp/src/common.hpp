@@ -37,6 +37,7 @@ struct Hand {
     bool valid = false;
     bool prevValid = false;
     bool up = false;         // əl qaldırılıb (menyu düymələri yalnız bu halda seçilir)
+    bool active = false;     // əl aşağı sallanmayıb (oyun içi düymələr üçün)
     std::vector<cv::Point2f> trail;
 };
 

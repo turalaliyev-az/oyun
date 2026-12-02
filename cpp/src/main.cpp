@@ -1,15 +1,18 @@
 // Reflex Arena (C++): kamera + bədən izləmə ilə oynanan mini oyunlar toplusu.
 //
 // İdarəetmə:
-//   Menyu   : əlini qaldırıb kartın üzərində saxla, və ya 1-4 düymələri
-//   Oyunda  : Esc / M — menyuya qayıt
+//   Menyu   : əlini qaldırıb kartın üzərində saxla, və ya 1-5 (cari bölmədə); Tab — növbəti bölmə
+//   Oyunda  : Esc / M — menyuya qayıt; P — fasilə; nəzəriyyə oyunlarında 1-3 — seçim
 //   Nəticə  : "Yenidən" / "Menyu" düymələri (əl ilə), R — yenidən, M / Esc — menyu
 //   Hər yerdə: F — tam ekran, S — skelet, Q — çıxış
 #include "common.hpp"
 #include "games/game.hpp"
+#include "input.hpp"
 #include "pose.hpp"
 #include "ui.hpp"
 
+#include <opencv2/core/ocl.hpp>
+#include <opencv2/dnn.hpp>
 #include <opencv2/highgui.hpp>
 #include <opencv2/imgproc.hpp>
 #include <opencv2/videoio.hpp>
@@ -19,6 +22,17 @@
 #include <fstream>
 #include <iostream>
 #include <map>
+
+#ifdef _WIN32
+#ifndef NOMINMAX
+#define NOMINMAX  // windows.h-ın min/max makroları std::min/std::max-ı sındırır
+#endif
+#define WIN32_LEAN_AND_MEAN
+#include <windows.h>
+#endif
+#ifdef __APPLE__
+#include <mach-o/dyld.h>
+#endif
 
 using namespace ra;
 namespace fs = std::filesystem;
@@ -30,9 +44,21 @@ const char* MODEL_FILE = "rtmpose-s.onnx";
 const cv::Scalar HAND_COLORS[2] = {{255, 190, 0}, {255, 90, 200}};
 
 fs::path exeDir() {
+#ifdef _WIN32
+    wchar_t buf[MAX_PATH] = {0};
+    GetModuleFileNameW(nullptr, buf, MAX_PATH);
+    return fs::path(buf).parent_path();
+#elif defined(__APPLE__)
+    uint32_t size = 0;
+    _NSGetExecutablePath(nullptr, &size);
+    std::vector<char> buf(size + 1, 0);
+    if (_NSGetExecutablePath(buf.data(), &size) != 0) return fs::current_path();
+    return fs::path(buf.data()).parent_path();
+#else
     std::error_code ec;
     fs::path p = fs::read_symlink("/proc/self/exe", ec);
     return ec ? fs::current_path() : p.parent_path();
+#endif
 }
 
 std::string findModel(const std::string& arg) {
@@ -48,6 +74,28 @@ std::string findModel(const std::string& arg) {
     for (const auto& p : candidates)
         if (fs::exists(p)) return p.string();
     return "";
+}
+
+// Rekord faylı: exe qovluğu yazıla biləndə orada (portativ rejim), əks halda ~/.reflex_arena
+// (məs. AppImage read-only squashfs içindən işləyəndə).
+fs::path recordsPath() {
+    const fs::path dir = exeDir();
+    const fs::path probe = dir / ".ra_write_test";
+    std::ofstream t(probe);
+    if (t) {
+        t.close();
+        std::error_code ec;
+        fs::remove(probe, ec);
+        return dir / "rekordlar.txt";
+    }
+    const char* home = std::getenv("HOME");
+    if (home && *home) {
+        const fs::path hd = fs::path(home) / ".reflex_arena";
+        std::error_code ec;
+        fs::create_directories(hd, ec);
+        return hd / "rekordlar.txt";
+    }
+    return "rekordlar.txt";
 }
 
 // Hər oyunun ən yaxşı nəticəsi sadə mətn faylında saxlanır: "<id> <xal>"
@@ -76,72 +124,11 @@ private:
     std::map<std::string, int> data_;
 };
 
-// Əl ilə "basılan" düymə: qaldırılmış əl düymənin üzərində hold saniyə qalmalıdır
-struct HoverButton {
-    cv::Rect rect;
-    float progress = 0;  // 0..1
+using ui::HoverButton;
 
-    bool update(const Input& in, float dt, float hold) {
-        bool inside = false;
-        for (const auto& h : in.hands)
-            if (h.valid && h.up && rect.contains(P(h.pos))) inside = true;
-        progress = inside ? progress + dt / hold : std::max(0.f, progress - 2 * dt / hold);
-        if (progress >= 1.f) {
-            progress = 0;
-            return true;
-        }
-        return false;
-    }
-};
-
-void buildInput(Input& in, const Pose& pose, float dt, cv::Size screen) {
-    in.pose = pose;
-    in.screen = screen;
-    const bool lsh = pose.ok(L_SHOULDER), rsh = pose.ok(R_SHOULDER);
-    in.shoulderWidth = (lsh && rsh) ? dist(pose.kp[L_SHOULDER], pose.kp[R_SHOULDER]) : 0;
-    const float sw = in.shoulderWidth > 0 ? in.shoulderWidth : 0.2f * screen.height;
-    const float shY = lsh && rsh ? std::min(pose.kp[L_SHOULDER].y, pose.kp[R_SHOULDER].y)
-                                 : (lsh ? pose.kp[L_SHOULDER].y : pose.kp[R_SHOULDER].y);
-
-    const int wr[2] = {L_WRIST, R_WRIST}, el[2] = {L_ELBOW, R_ELBOW};
-    for (int i = 0; i < 2; ++i) {
-        Hand& h = in.hands[i];
-        h.prevValid = h.valid;
-        h.prev = h.pos;
-        h.valid = pose.ok(wr[i]);
-        if (!h.valid) {
-            h.trail.clear();
-            h.vel = {0, 0};
-            h.speed = 0;
-            h.up = false;
-            continue;
-        }
-        // Ovucun mərkəzi biləkdən bir az irəlidədir (dirsək→bilək istiqamətində)
-        cv::Point2f p = pose.kp[wr[i]];
-        if (pose.ok(el[i])) p += (p - pose.kp[el[i]]) * 0.22f;
-        h.pos = p;
-        // Bir kadrda çox böyük sıçrayış = izləmə xətası; onu sürətli hərəkət saymırıq
-        if (h.prevValid && dist(h.pos, h.prev) > 0.3f * screen.height) {
-            h.prevValid = false;
-            h.trail.clear();
-        }
-        if (h.prevValid && dt > 0) {
-            cv::Point2f v = (h.pos - h.prev) * (1.f / dt);
-            h.vel = h.vel * 0.3f + v * 0.7f;
-        } else {
-            h.vel = {0, 0};
-        }
-        h.speed = len(h.vel);
-        h.up = !(lsh || rsh) || h.pos.y < shY + 0.8f * sw;
-        h.trail.push_back(h.pos);
-        if (h.trail.size() > 8) h.trail.erase(h.trail.begin());
-    }
-
-    in.handsRaised = false;
-    if (lsh && rsh && pose.ok(L_WRIST) && pose.ok(R_WRIST)) {
-        in.handsRaised = pose.kp[L_WRIST].y < shY - 0.35f * sw && pose.kp[R_WRIST].y < shY - 0.35f * sw;
-    }
-}
+constexpr int CATEGORIES = 3;
+const char* CATEGORY_NAMES[CATEGORIES] = {"Hərəkət oyunları", "İdman", "Oyun nəzəriyyəsi"};
+const cv::Scalar CATEGORY_COLORS[CATEGORIES] = {{0, 220, 255}, {90, 140, 255}, {250, 190, 90}};
 
 void drawSkeleton(cv::Mat& img, const Pose& p, float s) {
     static const int BONES[][2] = {{5, 6},   {5, 7},   {7, 9},   {6, 8},   {8, 10},  {5, 11},
@@ -167,6 +154,98 @@ void drawHands(cv::Mat& img, const Input& in, float s) {
     }
 }
 
+bool openCamera(cv::VideoCapture& cap, int index, int w, int h) {
+    cap.release();
+#ifdef _WIN32
+    if (!cap.open(index, cv::CAP_DSHOW) && !cap.open(index, cv::CAP_ANY)) return false;
+#elif defined(__APPLE__)
+    if (!cap.open(index, cv::CAP_AVFOUNDATION) && !cap.open(index, cv::CAP_ANY)) return false;
+#else
+    if (!cap.open(index, cv::CAP_V4L2) && !cap.open(index, cv::CAP_ANY)) return false;
+#endif
+    cap.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
+    cap.set(cv::CAP_PROP_FRAME_WIDTH, w);
+    cap.set(cv::CAP_PROP_FRAME_HEIGHT, h);
+    cap.set(cv::CAP_PROP_FPS, 60);
+    cap.set(cv::CAP_PROP_BUFFERSIZE, 1);
+    return true;
+}
+
+// Linux-da kameranın adı (/sys/class/video4linux/videoN/name), məs. "Integrated Camera: Integrated C"
+std::string cameraName(int idx) {
+#ifdef __linux__
+    std::ifstream f("/sys/class/video4linux/video" + std::to_string(idx) + "/name");
+    std::string s;
+    std::getline(f, s);
+    return s;
+#else
+    (void)idx;
+    return "";
+#endif
+}
+
+std::vector<int> cameraIndices() {
+    std::vector<int> v;
+#ifdef __linux__
+    std::error_code ec;
+    for (const auto& e : fs::directory_iterator("/sys/class/video4linux", ec)) {
+        const std::string n = e.path().filename().string();
+        if (n.rfind("video", 0) == 0) v.push_back(std::atoi(n.c_str() + 5));
+    }
+#else
+    for (int i = 0; i < 4; ++i) v.push_back(i);  // Windows/macOS: ilk indeksləri sına
+#endif
+    std::sort(v.begin(), v.end());
+    return v;
+}
+
+// Kameranı aç və həqiqətən kadr verdiyini yoxla (metadata qovşaqları kadr vermir)
+bool tryCamera(cv::VideoCapture& cap, int idx, int w, int h) {
+    cv::Mat probe;
+    if (openCamera(cap, idx, w, h) && cap.read(probe) && !probe.empty()) return true;
+    cap.release();
+    return false;
+}
+
+// Əvvəlcə üstünlük verilən nömrəni, sonra eyni adlı (name boşdursa istənilən) kameraları yoxla.
+// USB kamera qopub qayıdanda başqa nömrə ala bilər (/dev/video0 → /dev/video1).
+int findCamera(cv::VideoCapture& cap, int preferred, const std::string& name, int w, int h) {
+    if (preferred >= 0 && (name.empty() || cameraName(preferred) == name) && tryCamera(cap, preferred, w, h))
+        return preferred;
+    for (int i : cameraIndices()) {
+        if (i == preferred || (!name.empty() && cameraName(i) != name)) continue;
+        if (tryCamera(cap, i, w, h)) return i;
+    }
+    return -1;
+}
+
+bool windowClosed();
+
+// Kamera itəndə: son kadrın üstündə mesaj göstər və 20 saniyə ərzində eyni kameranı yenidən tapmağa çalış.
+// Q / Esc və ya pəncərəni bağlamaq gözləməni dayandırır.
+bool reconnectCamera(cv::VideoCapture& cap, int& index, const std::string& name, const cv::Mat& lastFrame, int w,
+                     int h) {
+    cap.release();  // köhnə qovşağı dərhal burax ki, qayıdan kamera onu yenidən ala bilsin
+    const auto start = std::chrono::steady_clock::now();
+    while (std::chrono::duration<float>(std::chrono::steady_clock::now() - start).count() < 20.f) {
+        cv::Mat view = lastFrame.empty() ? cv::Mat(720, 1280, CV_8UC3, cv::Scalar::all(0)) : lastFrame.clone();
+        const float s = view.rows / 720.f;
+        ui::panel(view, {0, 0, view.cols, view.rows}, ui::col::PANEL, 0.7);
+        ui::textMid(view, "Kamera bağlantısı itdi", {view.cols / 2, int(0.42f * view.rows)}, int(40 * s),
+                    ui::col::YELLOW);
+        ui::textMid(view, "Yenidən qoşulur...", {view.cols / 2, int(0.52f * view.rows)}, int(26 * s), ui::col::WHITE);
+        cv::imshow(WIN, view);
+        int k = cv::waitKey(500);
+        if (k == 'q' || k == 'Q' || k == 27 || windowClosed()) return false;
+        int found = findCamera(cap, index, name, w, h);
+        if (found >= 0) {
+            index = found;
+            return true;
+        }
+    }
+    return false;
+}
+
 // Pəncərə X düyməsi ilə bağlanıbmı? Qt/Win32 WND_PROP_VISIBLE-i 0 qaytarır. GTK bu xassəni
 // dəstəkləmir (-1), amma bağlanmış pəncərənin en/hündürlük nisbəti NaN olur. Başlanğıcda pəncərə
 // hələ ölçülənməmiş ola bilər, ona görə yalnız bir dəfə açıq görünəndən sonra yoxlayırıq.
@@ -185,18 +264,6 @@ bool windowClosed() {
     return seenOpen;  // NaN / mənfi: pəncərə yoxdur
 }
 
-void drawButton(cv::Mat& img, const HoverButton& b, const std::string& label, const cv::Scalar& accent, float s) {
-    const int rad = int(14 * s);
-    ui::panel(img, b.rect, ui::col::PANEL, 0.85, rad);
-    if (b.progress > 0) {
-        cv::Rect fill(b.rect.x, b.rect.y, int(b.rect.width * b.progress), b.rect.height);
-        ui::panel(img, fill, accent, 0.55, rad);
-    }
-    ui::roundRect(img, b.rect, rad, accent, std::max(2, int((b.progress > 0 ? 5 : 3) * s)));
-    ui::textMid(img, label, {b.rect.x + b.rect.width / 2, b.rect.y + b.rect.height / 2}, int(30 * s),
-                ui::col::WHITE);
-}
-
 }  // namespace
 
 class App {
@@ -213,10 +280,12 @@ private:
     void countdown(cv::Mat& f);
     void playing(cv::Mat& f, float dt);
     void result(cv::Mat& f, float dt);
+    std::vector<int> gamesInCategory(int c) const;
 
     std::vector<std::unique_ptr<Game>> games_;
-    std::vector<HoverButton> cards_;
-    HoverButton btnAgain_, btnMenu_;
+    std::vector<HoverButton> cards_;  // games_ ilə eyni indekslər
+    HoverButton btnAgain_, btnMenu_, tabs_[CATEGORIES];
+    int category_ = 0;  // menyu sırası: 0 = hərəkət, 1 = idman, 2 = oyun nəzəriyyəsi
     std::unique_ptr<Records> rec_;
     Game* cur_ = nullptr;
     int curIdx_ = 0;
@@ -226,16 +295,30 @@ private:
     bool newRecord_ = false;
     bool showSkeleton_ = false;
     bool fullscreen_ = false;
+    bool manualPause_ = false;  // P düyməsi
+    float hiddenT_ = 0;         // oyunçu nə qədər vaxtdır görünmür
     Input in_;
     cv::Size screen_{1280, 720};
     float s_ = 1;  // ölçü əmsalı: kadr hündürlüyü / 720
 };
 
+// Menyu bölməsi c-dəki oyunların games_ indeksləri
+std::vector<int> App::gamesInCategory(int c) const {
+    static const int ORDER[CATEGORIES] = {0, 2, 1};  // Game::category() → menyu sırası
+    std::vector<int> v;
+    for (int i = 0; i < int(games_.size()); ++i)
+        if (ORDER[games_[i]->category()] == c) v.push_back(i);
+    return v;
+}
+
 void App::enter(State st) {
     state_ = st;
     stateTime_ = 0;
+    manualPause_ = false;
+    hiddenT_ = 0;
     for (auto& c : cards_) c.progress = 0;
     btnAgain_.progress = btnMenu_.progress = 0;
+    for (auto& t : tabs_) t.progress = 0;
 }
 
 void App::startGame(int idx) {
@@ -257,12 +340,20 @@ bool App::handleKey(int k) {
         cv::setWindowProperty(WIN, cv::WND_PROP_FULLSCREEN, fullscreen_ ? cv::WINDOW_FULLSCREEN : cv::WINDOW_NORMAL);
     } else if (k == 's' || k == 'S') {
         showSkeleton_ = !showSkeleton_;
-    } else if (state_ == State::MENU && k >= '1' && k < '1' + int(games_.size())) {
-        startGame(k - '1');
+    } else if (state_ == State::MENU && k >= '1' && k <= '9') {  // cari bölmədəki N-ci oyun
+        auto idx = gamesInCategory(category_);
+        if (k - '1' < int(idx.size())) startGame(idx[k - '1']);
+    } else if (state_ == State::MENU && k == 9) {  // Tab: növbəti bölmə
+        category_ = (category_ + 1) % CATEGORIES;
+        enter(State::MENU);
     } else if (state_ == State::RESULT && (k == 'r' || k == 'R' || k == 13 || k == 10 || k == ' ')) {
         startGame(curIdx_);
     } else if (state_ != State::MENU && (k == 'm' || k == 'M')) {
         enter(State::MENU);
+    } else if (state_ == State::PLAYING && (k == 'p' || k == 'P')) {
+        manualPause_ = !manualPause_;
+    } else if (state_ == State::PLAYING && cur_) {
+        cur_->onKey(k);
     }
     return true;
 }
@@ -272,20 +363,46 @@ void App::menu(cv::Mat& f, float dt) {
     const int W = f.cols, H = f.rows;
     const float s = s_;
     panel(f, {0, 0, W, H}, col::PANEL, 0.35);
-    textMid(f, "REFLEX ARENA", {W / 2, int(0.09f * H)}, int(56 * s), col::WHITE);
-    textMid(f, "Oyun seç: əlini qaldırıb kartın üzərində saxla və ya 1–" + std::to_string(games_.size()) +
-                   " düyməsini bas",
-            {W / 2, int(0.165f * H)}, int(22 * s), col::YELLOW, false);
+    textMid(f, "REFLEX ARENA", {W / 2, int(0.075f * H)}, int(50 * s), col::WHITE);
 
-    const int n = int(games_.size());
+    // Bölmə sekmələri: o birinin üzərində əli saxlayanda bölmə dəyişir
+    const int tw = int(0.22f * W), th = int(0.07f * H), ty = int(0.13f * H), tg = int(0.015f * W);
+    const int tx0 = (W - CATEGORIES * tw - (CATEGORIES - 1) * tg) / 2;
+    for (int c = 0; c < CATEGORIES; ++c) {
+        HoverButton& t = tabs_[c];
+        t.rect = cv::Rect(tx0 + c * (tw + tg), ty, tw, th);
+        const bool act = c == category_;
+        if (!act && stateTime_ > 0.8f && t.update(in_, dt, 0.8f)) {
+            category_ = c;
+            enter(State::MENU);
+            stateTime_ = 0.5f;  // yeni bölmənin kartları dərhal seçilməsin
+        }
+        const cv::Scalar& cc = CATEGORY_COLORS[c];
+        const int tr = int(12 * s);
+        panel(f, t.rect, act ? cc : col::PANEL, act ? 0.5 : 0.8, tr);
+        if (!act && t.progress > 0)
+            panel(f, {t.rect.x, t.rect.y, std::max(1, int(t.rect.width * t.progress)), t.rect.height}, cc, 0.35, tr);
+        roundRect(f, t.rect, tr, cc, std::max(2, int((act || t.hovered ? 3 : 2) * s)));
+        textMid(f, CATEGORY_NAMES[c], {t.rect.x + tw / 2, t.rect.y + th / 2}, int(22 * s),
+                act ? col::WHITE : col::GREY);
+    }
+    textMid(f, "Əlini qaldırıb kartın üzərində saxla  ·  1–" + std::to_string(gamesInCategory(category_).size()) +
+                   ": oyun  ·  Tab: bölmə",
+            {W / 2, int(0.245f * H)}, int(19 * s), col::YELLOW, false);
+
+    const std::vector<int> idx = gamesInCategory(category_);
+    const int n = int(idx.size());
+    const int cols = std::max(4, n);
     const float gap = 0.022f * W;
-    const int cw = int((W - gap * (n + 1)) / n), ch = int(0.46f * H), y0 = int(0.21f * H);
+    const int cw = int((W - gap * (cols + 1)) / cols), ch = int(0.44f * H), y0 = int(0.28f * H);
+    const int x0 = (W - (n * cw + (n - 1) * int(gap))) / 2;  // kartları ortala
     const int rad = int(18 * s);
     int chosen = -1;
-    for (int i = 0; i < n; ++i) {
+    for (int k = 0; k < n; ++k) {
+        const int i = idx[k];
         Game& g = *games_[i];
         HoverButton& card = cards_[i];
-        card.rect = cv::Rect(int(gap + i * (cw + gap)), y0, cw, ch);
+        card.rect = cv::Rect(x0 + k * (cw + int(gap)), y0, cw, ch);
         if (stateTime_ > 0.8f && card.update(in_, dt, 1.2f)) chosen = i;
 
         const cv::Rect& r = card.rect;
@@ -298,15 +415,15 @@ void App::menu(cv::Mat& f, float dt) {
         }
         roundRect(f, r, rad, ac, std::max(2, int((card.progress > 0 ? 5 : 2) * s)));
 
-        cv::Point ic(cx, r.y + int(0.12f * H));
-        g.drawIcon(f, ic, int(0.055f * H));
-        if (card.progress > 0) ring(f, ic, int(0.055f * H + 12 * s), card.progress, col::WHITE, std::max(2, int(5 * s)));
+        cv::Point ic(cx, r.y + int(0.105f * H));
+        g.drawIcon(f, ic, int(0.05f * H));
+        if (card.progress > 0) ring(f, ic, int(0.05f * H + 12 * s), card.progress, col::WHITE, std::max(2, int(5 * s)));
 
         cv::Point badge(r.x + int(24 * s), r.y + int(24 * s));
         cv::circle(f, badge, int(15 * s), ac, -1, cv::LINE_AA);
-        textMid(f, std::to_string(i + 1), badge, int(20 * s), col::BLACK, true, false);
+        textMid(f, std::to_string(k + 1), badge, int(20 * s), col::BLACK, true, false);
 
-        int ty = r.y + int(0.235f * H);
+        int ty = r.y + int(0.215f * H);
         for (const auto& l : wrap(g.title(), int(26 * s), r.width - int(20 * s), true)) {
             text(f, l, {cx, ty}, int(26 * s), col::WHITE, CENTER);
             ty += int(30 * s);
@@ -319,7 +436,7 @@ void App::menu(cv::Mat& f, float dt) {
         text(f, "Rekord: " + std::to_string(rec_->get(g.id())), {cx, r.y + r.height - int(16 * s)}, int(21 * s), ac,
              CENTER);
     }
-    textMid(f, "F: tam ekran     S: skelet     Q / Esc: çıxış", {W / 2, int(0.965f * H)}, int(18 * s), col::GREY,
+    textMid(f, "F: tam ekran     S: skelet     P: fasilə (oyunda)     Q / Esc: çıxış", {W / 2, int(0.965f * H)}, int(18 * s), col::GREY,
             false);
     if (chosen >= 0) startGame(chosen);
 }
@@ -342,8 +459,18 @@ void App::countdown(cv::Mat& f) {
 }
 
 void App::playing(cv::Mat& f, float dt) {
-    cur_->update(dt, in_);
+    // Oyunçu kadrdan çıxanda (və ya P basılanda) oyun dayanır: vaxt getmir, can itmir
+    hiddenT_ = in_.pose.valid ? 0.f : hiddenT_ + dt;
+    const bool paused = manualPause_ || hiddenT_ > 0.5f;
+    if (!paused) cur_->update(dt, in_);
     cur_->draw(f, in_);
+    if (paused) {
+        ui::panel(f, {0, 0, f.cols, f.rows}, ui::col::PANEL, 0.45);
+        ui::textMid(f, "FASİLƏ", {f.cols / 2, int(0.42f * f.rows)}, int(64 * s_), ui::col::WHITE);
+        ui::textMid(f, manualPause_ ? "Davam etmək üçün P düyməsini bas" : "Oyun səni gözləyir — kameranın qarşısına qayıt",
+                    {f.cols / 2, int(0.52f * f.rows)}, int(24 * s_), ui::col::YELLOW, false);
+        return;
+    }
     if (cur_->finished()) {
         lastScore_ = cur_->score();
         prevRecord_ = rec_->get(cur_->id());
@@ -358,20 +485,25 @@ void App::result(cv::Mat& f, float dt) {
     const float s = s_;
     cur_->draw(f, in_);
     panel(f, {0, 0, W, H}, col::PANEL, 0.45);
-    cv::Rect box(int(0.2f * W), int(0.14f * H), int(0.6f * W), int(0.66f * H));
+    cv::Rect box(int(0.2f * W), int(0.10f * H), int(0.6f * W), int(0.78f * H));
     panel(f, box, col::PANEL, 0.85, int(24 * s));
     roundRect(f, box, int(24 * s), cur_->accent(), std::max(2, int(3 * s)));
 
     const int cx = W / 2;
-    textMid(f, cur_->title(), {cx, box.y + int(0.07f * H)}, int(30 * s), cur_->accent());
-    textMid(f, "Oyun bitdi!", {cx, box.y + int(0.16f * H)}, int(50 * s), col::WHITE);
-    textMid(f, "Xal: " + std::to_string(lastScore_), {cx, box.y + int(0.28f * H)}, int(64 * s), col::WHITE);
+    textMid(f, cur_->title(), {cx, box.y + int(0.06f * H)}, int(30 * s), cur_->accent());
+    textMid(f, "Oyun bitdi!", {cx, box.y + int(0.14f * H)}, int(46 * s), col::WHITE);
+    textMid(f, "Xal: " + std::to_string(lastScore_), {cx, box.y + int(0.25f * H)}, int(60 * s), col::WHITE);
     if (newRecord_)
-        textMid(f, "YENİ REKORD!", {cx, box.y + int(0.37f * H)}, int(34 * s), col::GOLD);
+        textMid(f, "YENİ REKORD!", {cx, box.y + int(0.33f * H)}, int(32 * s), col::GOLD);
     else
-        textMid(f, "Rekord: " + std::to_string(prevRecord_), {cx, box.y + int(0.37f * H)}, int(28 * s), col::GREY);
+        textMid(f, "Rekord: " + std::to_string(prevRecord_), {cx, box.y + int(0.33f * H)}, int(26 * s), col::GREY);
+    // Oyunun izahı / dərsi (ən çox 4 sətir)
+    int ny = box.y + int(0.41f * H);
+    auto lines = wrap(cur_->resultNote(), int(19 * s), box.width - int(70 * s), false);
+    for (size_t i = 0; i < lines.size() && i < 4; ++i, ny += int(27 * s))
+        textMid(f, lines[i], {cx, ny}, int(19 * s), col::WHITE, false);
 
-    const int bw = int(0.2f * W), bh = int(0.11f * H), by = box.y + box.height - bh - int(0.06f * H);
+    const int bw = int(0.2f * W), bh = int(0.11f * H), by = box.y + box.height - bh - int(0.07f * H);
     btnAgain_.rect = cv::Rect(cx - bw - int(16 * s), by, bw, bh);
     btnMenu_.rect = cv::Rect(cx + int(16 * s), by, bw, bh);
     bool again = false, toMenu = false;
@@ -379,8 +511,8 @@ void App::result(cv::Mat& f, float dt) {
         again = btnAgain_.update(in_, dt, 1.0f);
         toMenu = btnMenu_.update(in_, dt, 1.0f);
     }
-    drawButton(f, btnAgain_, "Yenidən", col::GREEN, s);
-    drawButton(f, btnMenu_, "Menyu", col::YELLOW, s);
+    button(f, btnAgain_, "Yenidən", col::GREEN);
+    button(f, btnMenu_, "Menyu", col::YELLOW);
     textMid(f, "R: yenidən     M / Esc: menyu", {cx, box.y + box.height - int(0.025f * H)}, int(17 * s), col::GREY,
             false);
     if (again)
@@ -391,20 +523,64 @@ void App::result(cv::Mat& f, float dt) {
 
 int App::run(int argc, char** argv) {
     int camIndex = 0;
+    bool camExplicit = false;
     std::string modelArg;
+    int backend = cv::dnn::DNN_BACKEND_OPENCV;
+    int target = cv::dnn::DNN_TARGET_CPU;
+    int threads = 0;       // 0 = OpenCV default
+    int benchFrames = 0;   // >0: N kadr işlə, statistikanı çap et, çıx
+    int camW = 1280, camH = 720;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if ((a == "--camera" || a == "-c") && i + 1 < argc) {
             camIndex = std::atoi(argv[++i]);
+            camExplicit = true;
         } else if (a == "--model" && i + 1 < argc) {
             modelArg = argv[++i];
+        } else if (a == "--res" && i + 1 < argc) {
+            std::string r = argv[++i];
+            if (r == "1280x720") {
+                camW = 1280; camH = 720;
+            } else if (r == "960x540") {
+                camW = 960; camH = 540;
+            } else if (r == "640x360") {
+                camW = 640; camH = 360;
+            } else {
+                std::cerr << "Naməlum çözünürlük: " << r << " (1280x720, 960x540, 640x360)\n";
+                return 1;
+            }
+        } else if (a == "--lite") {  // zəif PC profili
+            camW = 640; camH = 360;
+            if (threads == 0) threads = 4;
+        } else if (a == "--backend" && i + 1 < argc) {
+            std::string b = argv[++i];
+            if (b == "cpu") {
+                target = cv::dnn::DNN_TARGET_CPU;
+            } else if (b == "opencl") {
+                target = cv::dnn::DNN_TARGET_OPENCL;
+            } else if (b == "opencl_fp16") {
+                target = cv::dnn::DNN_TARGET_OPENCL_FP16;
+            } else {
+                std::cerr << "Naməlum backend: " << b << " (cpu, opencl, opencl_fp16)\n";
+                return 1;
+            }
+        } else if (a == "--threads" && i + 1 < argc) {
+            threads = std::atoi(argv[++i]);
+        } else if (a == "--bench" && i + 1 < argc) {
+            benchFrames = std::atoi(argv[++i]);
         } else if (a == "--fullscreen") {
             fullscreen_ = true;
         } else if (a == "--help" || a == "-h") {
-            std::cout << "İstifadə: " << argv[0] << " [--camera N] [--model fayl.onnx] [--fullscreen]\n";
+            std::cout << "İstifadə: " << argv[0] << " [--camera N] [--model fayl.onnx] [--fullscreen]\n"
+                      << "  --res 1280x720|960x540|640x360  kamera çözünürlüyü (FPS-ə görə avtomatik dəyişir)\n"
+                      << "  --lite                           zəif PC profili (640x360 + 4 thread)\n"
+                      << "  --backend cpu|opencl|opencl_fp16  AI backend (default: cpu)\n"
+                      << "  --threads N                        AI üçün thread sayı (default: OpenCV)\n"
+                      << "  --bench N                          N kadr işlə, performans statistikasını çap et, çıx\n";
             return 0;
         }
     }
+    if (threads > 0) cv::setNumThreads(threads);
 
     const std::string model = findModel(modelArg);
     if (model.empty()) {
@@ -412,42 +588,88 @@ int App::run(int argc, char** argv) {
         return 1;
     }
     PoseTracker tracker;
-    if (!tracker.load(model)) return 1;
+    if (!tracker.load(model, backend, target)) return 1;
     std::cout << "Model: " << model << '\n';
-    std::cout << (ui::initFonts() ? "Şrift: FreeType (DejaVu Sans)\n" : "Şrift: Hershey (Azərbaycan hərfləri olmadan)\n");
-
-    cv::VideoCapture cap(camIndex, cv::CAP_V4L2);
-    if (!cap.isOpened()) cap.open(camIndex, cv::CAP_ANY);
-    if (!cap.isOpened()) {
-        std::cerr << "Xəta: kamera açılmadı (indeks " << camIndex << ")\n";
-        return 1;
+    std::cout << "Backend: " << tracker.backendDesc() << '\n';
+    std::cout << "Threads: " << cv::getNumThreads() << (threads > 0 ? " (istifadəçi)" : " (OpenCV default)") << '\n';
+    if (cv::ocl::haveOpenCL()) {
+        cv::ocl::Context ctx = cv::ocl::Context::getDefault();
+        if (ctx.ptr() && ctx.ndevices() > 0) std::cout << "OpenCL cihazı: " << ctx.device(0).name() << '\n';
     }
-    cap.set(cv::CAP_PROP_FOURCC, cv::VideoWriter::fourcc('M', 'J', 'P', 'G'));
-    cap.set(cv::CAP_PROP_FRAME_WIDTH, 1280);
-    cap.set(cv::CAP_PROP_FRAME_HEIGHT, 720);
-    cap.set(cv::CAP_PROP_FPS, 30);
-    cap.set(cv::CAP_PROP_BUFFERSIZE, 1);
+    std::cout << (ui::initFonts(exeDir().string()) ? "Şrift: " + ui::fontBackend() + "\n"
+                                                    : "Şrift: Hershey (Azərbaycan hərfləri olmadan)\n");
+
+    // --camera verilməyibsə: 0 yoxdursa işləyən ilk kameranı tap
+    cv::VideoCapture cap;
+    const int found =
+        camExplicit ? (tryCamera(cap, camIndex, camW, camH) ? camIndex : -1) : findCamera(cap, camIndex, "", camW, camH);
+    if (found < 0) {
+        if (benchFrames > 0) {
+            std::cout << "Kamera tapılmadı: bench sintetik kadrlarla davam edir (yalnız AI sürəti ölçülür).\n";
+        } else {
+            std::cerr << "Xəta: kamera açılmadı" << (camExplicit ? " (indeks " + std::to_string(camIndex) + ")" : "")
+                      << '\n';
+            return 1;
+        }
+    }
+    std::string camName;
+    if (found >= 0) {
+        camIndex = found;
+        camName = cameraName(camIndex);
+#ifdef __linux__
+        std::cout << "Kamera: /dev/video" << camIndex << (camName.empty() ? "" : " (" + camName + ")") << '\n';
+#else
+        std::cout << "Kamera: indeks " << camIndex << (camName.empty() ? "" : " (" + camName + ")") << '\n';
+#endif
+    }
 
     games_.push_back(makeReflexGame());
     games_.push_back(makeMeteorGame());
     games_.push_back(makeSlicerGame());
     games_.push_back(makePoseGame());
+    games_.push_back(makeDilemmaGame());
+    games_.push_back(makeRpsGame());
+    games_.push_back(makeNimGame());
+    games_.push_back(makeKeepyGame());
+    games_.push_back(makeTrainerGame());
+    games_.push_back(makeWallGame());
+    games_.push_back(makeGoalieGame());
+    games_.push_back(makeBalanceGame());
     cards_.resize(games_.size());
-    rec_ = std::make_unique<Records>(exeDir() / "rekordlar.txt");
+    rec_ = std::make_unique<Records>(recordsPath());
 
     cv::namedWindow(WIN, cv::WINDOW_NORMAL);
     bool firstFrame = true;
     cv::Mat raw, frame;
     auto prev = std::chrono::steady_clock::now();
+    auto lastInferT = prev;  // AI-nın son işləmə vaxtı (One Euro dt-si üçün)
+    auto prevInferT = prev;
+    Pose lastPose, prevPose;  // son iki AI nəticəsi (atlanan kadrlarda proqnoz üçün)
     float fps = 0;
     int fails = 0;
+    int frameNo = 0;
+    int inferEvery = 1;      // AI hər N-ci kadrda; yükə görə özünü tənzimləyir (1..4)
+    Pose pose;               // atlanan kadrda əvvəlki poza istifadə olunur
+    int resLevel = (camW <= 640) ? 2 : (camW <= 960) ? 1 : 0;  // 0=1280x720, 1=960x540, 2=640x360
+    float lowFpsTime = 0, highFpsTime = 0;  // avtomatik çözünürlük üçün
+    int benchDone = 0;
+    double benchAiMin = 1e9, benchAiMax = 0, benchAiSum = 0, benchFpsSum = 0;
+    int benchAiCount = 0;
 
     while (true) {
-        if (!cap.read(raw) || raw.empty()) {
-            if (++fails > 60) {
-                std::cerr << "Xəta: kameradan kadr oxunmur\n";
+        if (!cap.isOpened()) {  // bench rejimində kamerasız: sintetik kadr
+            raw = cv::Mat(720, 1280, CV_8UC3, cv::Scalar::all(0));
+        } else if (!cap.read(raw) || raw.empty()) {
+            if (++fails < 10) continue;  // qısa ilişmə
+            // Kamera itdi (məs. USB qopub yenidən qoşuldu): oyunu bağlamadan yenidən qoşulmağa çalış
+            std::cerr << "Kamera itdi, yenidən qoşulur...\n";
+            if (!reconnectCamera(cap, camIndex, camName, frame, camW, camH)) {
+                std::cerr << "Xəta: kamera geri qayıtmadı\n";
                 break;
             }
+            std::cerr << "Kamera yenidən qoşuldu\n";
+            fails = 0;
+            prev = std::chrono::steady_clock::now();  // fasilə oyun vaxtına sayılmasın
             continue;
         }
         fails = 0;
@@ -459,8 +681,9 @@ int App::run(int argc, char** argv) {
         screen_ = frame.size();
         s_ = frame.rows / 720.f;
         if (firstFrame) {
-            std::cout << "Kamera: " << raw.cols << "x" << raw.rows << "  ekran: " << frame.cols << "x" << frame.rows
+            std::cout << "Kadr: " << raw.cols << "x" << raw.rows << "  ekran: " << frame.cols << "x" << frame.rows
                       << '\n';
+            if (cap.isOpened()) std::cout << "Kamera FPS: " << cap.get(cv::CAP_PROP_FPS) << '\n';
             cv::resizeWindow(WIN, frame.cols, frame.rows);
             if (fullscreen_) cv::setWindowProperty(WIN, cv::WND_PROP_FULLSCREEN, cv::WINDOW_FULLSCREEN);
             firstFrame = false;
@@ -471,7 +694,60 @@ int App::run(int argc, char** argv) {
         prev = now;
         fps = 0.9f * fps + 0.1f / std::max(dt, 1e-3f);
 
-        Pose pose = tracker.process(frame, std::max(dt, 1e-3f));
+        // --- Avtomatik çözünürlük: FPS davamlı aşağıdırsa kiçilt, yüksəkdirsə böyüt (bench-də sönülür)
+        if (benchFrames == 0 && cap.isOpened()) {
+            static const int RES_W[3] = {1280, 960, 640};
+            static const int RES_H[3] = {720, 540, 360};
+            if (fps < 18.f) {
+                lowFpsTime += dt; highFpsTime = 0.f;
+            } else if (fps > 42.f) {
+                highFpsTime += dt; lowFpsTime = 0.f;
+            } else {
+                lowFpsTime = 0.f; highFpsTime = 0.f;
+            }
+            if (lowFpsTime > 3.f && resLevel < 2) {
+                ++resLevel;
+                camW = RES_W[resLevel]; camH = RES_H[resLevel];
+                std::cout << "FPS aşağıdır (" << int(fps) << "): çözünürlük " << camW << "x" << camH << '\n';
+                cap.release();
+                const int f2 = findCamera(cap, camIndex, camName, camW, camH);
+                if (f2 >= 0) camIndex = f2;
+                else tryCamera(cap, camIndex, camW, camH);
+                lowFpsTime = 0.f; highFpsTime = 0.f;
+                prev = std::chrono::steady_clock::now();
+            } else if (highFpsTime > 3.f && resLevel > 0) {
+                --resLevel;
+                camW = RES_W[resLevel]; camH = RES_H[resLevel];
+                std::cout << "FPS yüksəkdir (" << int(fps) << "): çözünürlük " << camW << "x" << camH << '\n';
+                cap.release();
+                const int f2 = findCamera(cap, camIndex, camName, camW, camH);
+                if (f2 >= 0) camIndex = f2;
+                else tryCamera(cap, camIndex, camW, camH);
+                lowFpsTime = 0.f; highFpsTime = 0.f;
+                prev = std::chrono::steady_clock::now();
+            }
+        }
+
+        // --- AI kadr atlama: AI-nın amortizə olunmuş yükü kadr vaxtının 30%-ni keçirsə
+        //     atlamanı artır, 15%-dən azdırsa azalt. Beləliklə AI dövrə FPS-ini çox salmır.
+        //     Poza itəndə növbəti kadrda mütləq analiz et.
+        const float frameMs = 1000.f / std::max(fps, 1.f);
+        const float util = tracker.lastInferMs() / (inferEvery * frameMs);
+        if (util > 0.30f) inferEvery = std::min(4, inferEvery + 1);
+        else if (util < 0.15f) inferEvery = std::max(1, inferEvery - 1);
+        ++frameNo;
+        const bool doInfer = (frameNo % inferEvery == 0) || !lastPose.valid;
+        if (doInfer) {
+            const float gap = std::min(0.2f, std::chrono::duration<float>(now - lastInferT).count());
+            prevInferT = lastInferT;
+            lastInferT = now;
+            prevPose = lastPose;
+            lastPose = tracker.process(frame, std::max(gap, 1e-3f));
+            pose = lastPose;
+        } else {
+            pose = extrapolate(lastPose, prevPose, std::chrono::duration<float>(now - lastInferT).count(),
+                               std::chrono::duration<float>(lastInferT - prevInferT).count());
+        }
         buildInput(in_, pose, dt, frame.size());
         stateTime_ += dt;
 
@@ -488,13 +764,33 @@ int App::run(int argc, char** argv) {
         if (!in_.pose.valid)
             ui::textMid(frame, "Kameranın qarşısına keç (1.5–2 metr məsafəyə)", {frame.cols / 2, int(0.84f * frame.rows)},
                         int(26 * s_), ui::col::YELLOW);
-        ui::text(frame, cv::format("FPS %d  |  AI %.1f ms", int(fps + 0.5f), tracker.lastInferMs()),
+        ui::text(frame,
+                 cv::format("FPS %d  |  AI %d Hz / %.1f ms", int(fps + 0.5f),
+                            int(fps / std::max(1, inferEvery) + 0.5f), tracker.lastInferMs()),
                  {frame.cols - int(12 * s_), frame.rows - int(10 * s_)}, int(15 * s_), ui::col::GREY, ui::RIGHT, false);
+
+        if (benchFrames > 0) {
+            ++benchDone;
+            benchFpsSum += fps;
+            if (doInfer) {
+                benchAiSum += tracker.lastInferMs();
+                benchAiMin = std::min(benchAiMin, double(tracker.lastInferMs()));
+                benchAiMax = std::max(benchAiMax, double(tracker.lastInferMs()));
+                ++benchAiCount;
+            }
+        }
 
         cv::imshow(WIN, frame);
         int key = cv::waitKey(1);
         if (key >= 0 && !handleKey(key & 0xFF)) break;
         if (windowClosed()) break;
+        if (benchFrames > 0 && benchDone >= benchFrames) break;
+    }
+    if (benchFrames > 0) {
+        std::cout << "Bench (" << benchDone << " kadr): dövrə " << (benchFpsSum / std::max(1, benchDone))
+                  << " FPS ort  |  AI "
+                  << (benchAiCount > 0 ? benchAiSum / benchAiCount : 0.0) << " ms ort (min " << benchAiMin
+                  << ", max " << benchAiMax << ")  |  AI hər " << inferEvery << "-ci kadrda\n";
     }
     cap.release();
     cv::destroyAllWindows();

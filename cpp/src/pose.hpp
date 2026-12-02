@@ -26,12 +26,19 @@ private:
 
 class PoseTracker {
 public:
-    bool load(const std::string& modelPath);
+    // backend/target: cv::dnn::DNN_BACKEND_*, DNN_TARGET_*. İstənilən cütlük işləmirsə
+    // avtomatik CPU-ya qayıdır. load həm də istiləşmə (warmup) forward-u edir.
+    bool load(const std::string& modelPath, int backend = cv::dnn::DNN_BACKEND_OPENCV,
+              int target = cv::dnn::DNN_TARGET_CPU);
     // frame: ekranda göstəriləcək (güzgülənmiş) kadr. Nəticə də həmin koordinatlardadır.
+    // dt: son analizdən keçən vaxt (kadr atlananda da düz işləməsi üçün).
     Pose process(const cv::Mat& frame, float dt);
     float lastInferMs() const { return inferMs_; }
+    // Seçilmiş backend/target-in adı (log üçün)
+    std::string backendDesc() const;
 
 private:
+    bool tryBackend(int backend, int target);
     Pose infer(const cv::Mat& frame, const cv::Rect2f& box);
     cv::Rect2f roiFromPose(const Pose& p, cv::Size frameSize) const;
 
@@ -42,6 +49,8 @@ private:
     cv::Rect2f roi_;
     OneEuro fx_[KP_COUNT], fy_[KP_COUNT];
     float inferMs_ = 0;
+    int backend_ = cv::dnn::DNN_BACKEND_OPENCV;
+    int target_ = cv::dnn::DNN_TARGET_CPU;
 };
 
 }  // namespace ra

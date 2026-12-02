@@ -57,7 +57,7 @@ public:
         float interval = std::max(0.45f, 1.05f - (ROUND_TIME - timeLeft_) * 0.012f);
         spawn_ -= dt;
         if (spawn_ <= 0 && targets_.size() < 5) {
-            targets_.push_back(makeTarget());
+            targets_.push_back(makeTarget(in));
             spawn_ = interval;
         }
 
@@ -84,7 +84,12 @@ public:
             }
             if (!hit) {
                 t.life -= dt;
-                if (t.life > 0) keep.push_back(t);
+                if (t.life > 0) {
+                    keep.push_back(t);
+                } else if (t.kind != Target::BOMB && combo_ > 1) {  // hədəfi qaçırdın: kombo qırılır
+                    combo_ = 1;
+                    fx_.popup(t.p, "kombo itdi", ui::col::GREY, int(24 * sc_));
+                }
             }
         }
         targets_.swap(keep);
@@ -103,7 +108,9 @@ public:
     int score() const override { return score_; }
 
 private:
-    Target makeTarget() const {
+    // Yeni hədəf: əllərin hazırkı yerindən və digər hədəflərdən uzaqda yaransın
+    // (əks halda hədəf — bomba da — birbaşa əlin altında yaranıb özbaşına "vurula" bilər)
+    Target makeTarget(const Input& in) const {
         Target t;
         float u = rnd(0.f, 1.f);
         if (u < 0.18f) {
@@ -115,7 +122,15 @@ private:
         }
         t.r *= sc_;
         t.life = t.maxLife;
-        t.p = {rnd(0.14f, 0.86f) * W_, rnd(0.20f, 0.78f) * H_};
+        for (int attempt = 0; attempt < 20; ++attempt) {
+            t.p = {rnd(0.14f, 0.86f) * W_, rnd(0.20f, 0.78f) * H_};
+            bool ok = true;
+            for (const auto& h : in.hands)
+                if (h.valid && dist(h.pos, t.p) < t.r + 0.16f * H_) ok = false;
+            for (const auto& o : targets_)
+                if (dist(o.p, t.p) < t.r + o.r + 0.03f * H_) ok = false;
+            if (ok) break;
+        }
         return t;
     }
 

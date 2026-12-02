@@ -6,7 +6,7 @@ qolların özü idarəetmədir.
 | Versiya | Qovluq | Oyunlar | Poza modeli |
 |---------|--------|---------|-------------|
 | Python | `oyun.py` | Refleks Arenası | MediaPipe Pose Landmarker |
-| C++ | [`cpp/`](cpp/README.md) | Refleks Arenası, Meteor Yağışı, Kristal Kəsici, Poza Ustası (menyu ilə) | RTMPose-s + OpenCV DNN |
+| C++ | [`cpp/`](cpp/README.md) | Hərəkət: Refleks Arenası, Meteor Yağışı, Kristal Kəsici, Poza Ustası. İdman: Top saxla, Məşqçi, Divardan keç, Qapıçı, Balans. Oyun nəzəriyyəsi: Məhbus Dilemması, Daş-Qayçı-Kağız, Nim | RTMPose-s + OpenCV DNN |
 
 ## Python versiyası
 
@@ -21,7 +21,10 @@ Başlamaq üçün iki əlini çiyinlərindən yuxarı qaldırıb 1 saniyə saxla
 
 ## C++ versiyası
 
-Yığmaq, işə salmaq və idarəetmə: [cpp/README.md](cpp/README.md).
+Yığmaq, işə salmaq və idarəetmə: [cpp/README.md](cpp/README.md). Performans bayraqları:
+`--backend cpu|opencl|opencl_fp16`, `--threads N`, `--bench N`, `--res`, `--lite` — ətraflı: [cpp/README.md](cpp/README.md).
+Hazır paketlər (Linux AppImage, Windows zip, macOS) GitHub Actions ilə yığılır —
+bax: [.github/workflows/build.yml](.github/workflows/build.yml).
 
 ## Modellər
 

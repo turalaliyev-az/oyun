@@ -1,12 +1,20 @@
 #include "ui.hpp"
 
+#include <cmath>
 #include <cstring>
 #include <filesystem>
+#include <fstream>
 #include <sstream>
+#include <vector>
 
 #ifdef RA_HAVE_FREETYPE
 #include <opencv2/freetype.hpp>
 #endif
+
+// Freetype olmayan quruluşlarda (məs. Windows, sadə OpenCV) Azərbaycan hərflərini
+// göstərmək üçün paketdəki TTF şrifti ilə işləyən fallback rastrayzer.
+#define STB_TRUETYPE_IMPLEMENTATION
+#include "stb_truetype.h"
 
 namespace ra::ui {
 
@@ -17,12 +25,20 @@ cv::Ptr<cv::freetype::FreeType2> g_regular, g_bold;
 #endif
 bool g_ft = false;
 
+struct StbFont {
+    std::vector<unsigned char> data;
+    stbtt_fontinfo info{};
+    bool ok = false;
+};
+StbFont g_stbR, g_stbB;
+bool g_stb = false;
+
 // Hershey şrifti yalnız ASCII göstərir: Azərbaycan hərflərini latın qarşılığı ilə əvəz et
 std::string translit(const std::string& s) {
     static const std::pair<const char*, const char*> table[] = {
         {"ə", "e"}, {"Ə", "E"}, {"ş", "s"}, {"Ş", "S"}, {"ç", "c"}, {"Ç", "C"}, {"ğ", "g"},
         {"Ğ", "G"}, {"ı", "i"}, {"İ", "I"}, {"ö", "o"}, {"Ö", "O"}, {"ü", "u"}, {"Ü", "U"},
-        {"–", "-"}, {"—", "-"}, {"×", "x"}, {"•", "*"}};
+        {"–", "-"}, {"—", "-"}, {"×", "x"}, {"•", "*"}, {"✓", "v"}};
     std::string out = s;
     for (const auto& [from, to] : table) {
         size_t pos = 0;
@@ -38,6 +54,119 @@ std::string translit(const std::string& s) {
 double hScale(int h) { return h / 30.0; }
 int hThick(int h, bool bold) { return std::max(1, int(std::lround(h / (bold ? 13.0 : 20.0)))); }
 
+// ---- stb_truetype fallback (freetype yoxdursa) ----
+
+// UTF-8 sətrini kod nöqtələrinə çevir
+std::vector<int> utf8codepoints(const std::string& s) {
+    std::vector<int> cp;
+    for (size_t i = 0; i < s.size();) {
+        const unsigned char c = s[i];
+        int v = 0, extra = 0;
+        if ((c & 0x80) == 0) {
+            v = c;
+        } else if ((c & 0xE0) == 0xC0) {
+            v = c & 0x1F; extra = 1;
+        } else if ((c & 0xF0) == 0xE0) {
+            v = c & 0x0F; extra = 2;
+        } else if ((c & 0xF8) == 0xF0) {
+            v = c & 0x07; extra = 3;
+        }
+        if (extra > 0 && i + extra < s.size()) {
+            for (int k = 0; k < extra; ++k) v = (v << 6) | (s[i + 1 + k] & 0x3F);
+            i += extra + 1;
+        } else {
+            ++i;
+        }
+        cp.push_back(v);
+    }
+    return cp;
+}
+
+bool loadStb(StbFont& f, const std::filesystem::path& file) {
+    std::ifstream in(file, std::ios::binary);
+    if (!in) return false;
+    f.data.assign(std::istreambuf_iterator<char>(in), std::istreambuf_iterator<char>());
+    if (f.data.empty()) return false;
+    f.ok = stbtt_InitFont(&f.info, f.data.data(), stbtt_GetFontOffsetForIndex(f.data.data(), 0)) != 0;
+    return f.ok;
+}
+
+void shareStb(StbFont& dst, const StbFont& src) {
+    dst.data = src.data;  // fontinfo strukturunu yenidən qurmaq lazımdır (data ünvanı dəyişir)
+    dst.ok = !dst.data.empty() && stbtt_InitFont(&dst.info, dst.data.data(),
+                                                 stbtt_GetFontOffsetForIndex(dst.data.data(), 0));
+}
+
+int stbWidth(const StbFont& f, const std::string& s, int h) {
+    if (!f.ok || s.empty()) return 0;
+    const float sc = stbtt_ScaleForPixelHeight(&f.info, float(h));
+    float x = 0;
+    for (int c : utf8codepoints(s)) {
+        if (!c) continue;
+        int adv, lsb;
+        stbtt_GetCodepointHMetrics(&f.info, c, &adv, &lsb);
+        x += adv * sc;
+    }
+    return int(std::ceil(x));
+}
+
+// Sətri boz bitmap-a çəkib rənglə qarışdıraraq şəklin üstünə yaz
+void rawStb(cv::Mat& img, const StbFont& f, const std::string& s, cv::Point org, int h,
+            const cv::Scalar& color) {
+    if (!f.ok || s.empty() || h <= 0) return;
+    const float sc = stbtt_ScaleForPixelHeight(&f.info, float(h));
+    int ascent, descent, lineGap;
+    stbtt_GetFontVMetrics(&f.info, &ascent, &descent, &lineGap);
+    const std::vector<int> cps = utf8codepoints(s);
+    const int w = stbWidth(f, s, h);
+    const int topPad = int(h * 0.25f), botPad = int(h * 0.3f);
+    const int H = int((ascent - descent) * sc) + topPad + botPad;
+    if (w <= 0 || H <= 0) return;
+    cv::Mat gray = cv::Mat::zeros(H, w, CV_8UC1);
+    const int baseline = topPad + int(ascent * sc);
+    float x = 0;
+    for (int c : cps) {
+        if (!c) continue;
+        int adv, lsb;
+        stbtt_GetCodepointHMetrics(&f.info, c, &adv, &lsb);
+        int gw, gh, x0, y0;
+        unsigned char* bmp = stbtt_GetCodepointBitmap(&f.info, sc, sc, c, &gw, &gh, &x0, &y0);
+        if (bmp) {
+            const int dx = int(x) + x0, dy = baseline + y0;
+            for (int yy = 0; yy < gh; ++yy) {
+                const int ty = dy + yy;
+                if (ty < 0 || ty >= H) continue;
+                for (int xx = 0; xx < gw; ++xx) {
+                    const int tx = dx + xx;
+                    if (tx < 0 || tx >= w) continue;
+                    uchar& d = gray.at<uchar>(ty, tx);
+                    d = std::max(d, bmp[yy * gw + xx]);
+                }
+            }
+            stbtt_FreeBitmap(bmp, nullptr);
+        }
+        x += adv * sc;
+    }
+    // Alpha qarışdırma: gray/255
+    const int ox = org.x, oy = org.y - baseline;
+    for (int yy = 0; yy < H; ++yy) {
+        const int ty = oy + yy;
+        if (ty < 0 || ty >= img.rows) continue;
+        const uchar* g = gray.ptr<uchar>(yy);
+        cv::Vec3b* d = img.ptr<cv::Vec3b>(ty);
+        for (int xx = 0; xx < w; ++xx) {
+            const int tx = ox + xx;
+            if (tx < 0 || tx >= img.cols) continue;
+            const int a = g[xx];
+            if (!a) continue;
+            const float t = a / 255.f;
+            d[tx][0] = uchar(d[tx][0] * (1 - t) + color[0] * t);
+            d[tx][1] = uchar(d[tx][1] * (1 - t) + color[1] * t);
+            d[tx][2] = uchar(d[tx][2] * (1 - t) + color[2] * t);
+        }
+    }
+}
+
 void rawText(cv::Mat& img, const std::string& s, cv::Point org, int h, const cv::Scalar& c, bool bold) {
 #ifdef RA_HAVE_FREETYPE
     if (g_ft) {
@@ -45,6 +174,10 @@ void rawText(cv::Mat& img, const std::string& s, cv::Point org, int h, const cv:
         return;
     }
 #endif
+    if (g_stb) {
+        rawStb(img, bold ? g_stbB : g_stbR, s, org, h, c);
+        return;
+    }
     cv::putText(img, translit(s), org, cv::FONT_HERSHEY_DUPLEX, hScale(h), c, hThick(h, bold), cv::LINE_AA);
 }
 
@@ -61,33 +194,66 @@ void fillRoundRect(cv::Mat& img, cv::Rect r, int rad, const cv::Scalar& c) {
 
 }  // namespace
 
-bool initFonts() {
+bool initFonts(const std::string& exeDir) {
+    namespace fs = std::filesystem;
+    // Axtarış qovluqları: əvvəl paket (exe yanında /fonts), sonra mənbə qovluğu, sonra sistem
+    std::vector<fs::path> dirs;
+    if (!exeDir.empty()) {
+        dirs.push_back(fs::path(exeDir) / "fonts");
+        dirs.push_back(fs::path(exeDir) / ".." / "fonts");
+    }
+#ifdef RA_SOURCE_DIR
+    dirs.push_back(fs::path(RA_SOURCE_DIR) / "fonts");
+#endif
+    std::vector<fs::path> regCand, boldCand;
+    for (const auto& d : dirs) {
+        regCand.push_back(d / "DejaVuSans.ttf");
+        boldCand.push_back(d / "DejaVuSans-Bold.ttf");
+    }
+    regCand.push_back("/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf");
+    regCand.push_back("/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf");
+    regCand.push_back("/usr/share/fonts/TTF/DejaVuSans.ttf");
+    boldCand.push_back("/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf");
+    boldCand.push_back("/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf");
+    boldCand.push_back("/usr/share/fonts/TTF/DejaVuSans-Bold.ttf");
+
+    g_ft = false;
 #ifdef RA_HAVE_FREETYPE
-    const char* regular[] = {"/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
-                             "/usr/share/fonts/truetype/noto/NotoSans-Regular.ttf",
-                             "/usr/share/fonts/TTF/DejaVuSans.ttf"};
-    const char* bold[] = {"/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
-                          "/usr/share/fonts/truetype/noto/NotoSans-Bold.ttf",
-                          "/usr/share/fonts/TTF/DejaVuSans-Bold.ttf"};
-    auto load = [](const char* const* list, size_t n) -> cv::Ptr<cv::freetype::FreeType2> {
-        for (size_t i = 0; i < n; ++i) {
-            if (!std::filesystem::exists(list[i])) continue;
+    auto loadFt = [](const std::vector<fs::path>& list) -> cv::Ptr<cv::freetype::FreeType2> {
+        for (const auto& p : list) {
+            if (!fs::exists(p)) continue;
             try {
                 auto ft = cv::freetype::createFreeType2();
-                ft->loadFontData(list[i], 0);
+                ft->loadFontData(p.string(), 0);
                 return ft;
             } catch (const cv::Exception&) {
             }
         }
         return nullptr;
     };
-    g_regular = load(regular, 3);
-    g_bold = load(bold, 3);
+    g_regular = loadFt(regCand);
+    g_bold = loadFt(boldCand);
     if (!g_bold) g_bold = g_regular;
     if (!g_regular) g_regular = g_bold;
     g_ft = static_cast<bool>(g_regular);
 #endif
-    return g_ft;
+
+    g_stb = false;
+    if (!g_ft) {
+        for (const auto& p : regCand)
+            if (fs::exists(p) && loadStb(g_stbR, p)) break;
+        for (const auto& p : boldCand)
+            if (fs::exists(p) && loadStb(g_stbB, p)) break;
+        if (!g_stbB.ok && g_stbR.ok) shareStb(g_stbB, g_stbR);
+        g_stb = g_stbR.ok;
+    }
+    return g_ft || g_stb;
+}
+
+std::string fontBackend() {
+    if (g_ft) return "FreeType (DejaVu Sans)";
+    if (g_stb) return "stb_truetype (paket şrifti)";
+    return "Hershey (Azərbaycan hərfləri olmadan)";
 }
 
 cv::Size textSize(const std::string& s, int h, bool bold) {
@@ -95,6 +261,7 @@ cv::Size textSize(const std::string& s, int h, bool bold) {
 #ifdef RA_HAVE_FREETYPE
     if (g_ft) return (bold ? g_bold : g_regular)->getTextSize(s, h, -1, &base);
 #endif
+    if (g_stb) return {stbWidth(bold ? g_stbB : g_stbR, s, h), int(h * 1.5f)};
     return cv::getTextSize(translit(s), cv::FONT_HERSHEY_DUPLEX, hScale(h), hThick(h, bold), &base);
 }
 
@@ -196,6 +363,46 @@ void translucent(cv::Mat& img, double alpha, const std::function<void(cv::Mat&)>
     cv::Mat over = img.clone();
     fn(over);
     cv::addWeighted(over, alpha, img, 1.0 - alpha, 0, img);
+}
+
+bool HoverButton::update(const Input& in, float dt, float hold, bool requireUp) {
+    hovered = false;
+    for (const auto& h : in.hands)
+        if (h.valid && (requireUp ? h.up : h.active) && rect.contains(P(h.pos))) hovered = true;
+    if (!hovered) {
+        armed = true;
+        progress = std::max(0.f, progress - 2 * dt / hold);
+        return false;
+    }
+    if (!armed) return false;
+    progress += dt / hold;
+    if (progress >= 1.f) {
+        progress = 0;
+        armed = false;
+        return true;
+    }
+    return false;
+}
+
+void button(cv::Mat& img, const HoverButton& b, const std::string& label, const cv::Scalar& accent, int fontPx,
+            const std::string& sub) {
+    const float s = img.rows / 720.f;
+    const int rad = int(14 * s);
+    panel(img, b.rect, col::PANEL, 0.85, rad);
+    if (b.progress > 0) {
+        cv::Rect fill(b.rect.x, b.rect.y, std::max(1, int(b.rect.width * b.progress)), b.rect.height);
+        panel(img, fill, accent, 0.55, rad);
+    }
+    roundRect(img, b.rect, rad, accent, std::max(2, int((b.hovered ? 5 : 3) * s)));
+    int fh = fontPx > 0 ? fontPx : int(30 * s);
+    while (fh > 10 && textSize(label, fh).width > b.rect.width - int(16 * s)) fh -= 2;
+    cv::Point c(b.rect.x + b.rect.width / 2, b.rect.y + b.rect.height / 2);
+    if (sub.empty()) {
+        textMid(img, label, c, fh, col::WHITE);
+    } else {
+        textMid(img, label, {c.x, c.y - int(fh * 0.4f)}, fh, col::WHITE);
+        textMid(img, sub, {c.x, c.y + int(fh * 0.75f)}, std::max(10, int(fh * 0.55f)), col::GREY, false);
+    }
 }
 
 int hudHeight(const cv::Mat& img) { return int(64 * img.rows / 720.f); }

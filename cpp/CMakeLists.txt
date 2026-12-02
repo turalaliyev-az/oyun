@@ -16,7 +16,14 @@ if(POLICY CMP0146)
 endif()
 find_package(OpenCV 4.8 REQUIRED HINTS /usr/local/lib/cmake/opencv4)
 set(RA_OPENCV_LIBS opencv_core opencv_imgproc opencv_highgui opencv_videoio opencv_dnn)
-if(TARGET opencv_freetype)
+# freetype (contrib) varsa Azərbaycan hərfləri üçün istifadə olunur; yoxdursa stb_truetype fallback
+# (paketdəki fonts/DejaVuSans.ttf) işə düşür. RA_USE_FREETYPE=OFF ilə məcburi söndürülə bilər.
+option(RA_USE_FREETYPE "OpenCV freetype modulundan istifadə et" ON)
+# Windows-un hazır OpenCV paketi bütün modulları tək opencv_world kitabxanasında verir
+if(TARGET opencv_world)
+  set(RA_OPENCV_LIBS opencv_world)
+endif()
+if(TARGET opencv_freetype AND RA_USE_FREETYPE)
   list(APPEND RA_OPENCV_LIBS opencv_freetype)
   set(RA_HAVE_FREETYPE ON)
 endif()
@@ -30,6 +37,14 @@ add_executable(reflex_arena
   src/games/meteor.cpp
   src/games/slicer.cpp
   src/games/posematch.cpp
+  src/games/dilemma.cpp
+  src/games/rps.cpp
+  src/games/nim.cpp
+  src/games/keepy.cpp
+  src/games/trainer.cpp
+  src/games/wall.cpp
+  src/games/goalie.cpp
+  src/games/balance.cpp
 )
 target_include_directories(reflex_arena PRIVATE src)
 target_link_libraries(reflex_arena PRIVATE ${RA_OPENCV_LIBS})
@@ -39,4 +54,9 @@ if(RA_HAVE_FREETYPE)
 endif()
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
   target_compile_options(reflex_arena PRIVATE -Wall -Wextra)
+endif()
+if(MSVC)
+  # /utf-8: mənbə UTF-8-dir (Azərbaycan hərfləri); əks halda MSVC onu Windows kod səhifəsi kimi oxuyur
+  target_compile_options(reflex_arena PRIVATE /utf-8 /W3)
+  target_compile_definitions(reflex_arena PRIVATE NOMINMAX _CRT_SECURE_NO_WARNINGS)
 endif()

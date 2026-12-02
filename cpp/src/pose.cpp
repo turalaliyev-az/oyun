@@ -31,21 +31,56 @@ float OneEuro::filter(float x, float dt) {
     return x_;
 }
 
-bool PoseTracker::load(const std::string& modelPath) {
+bool PoseTracker::tryBackend(int backend, int target) {
+    net_.setPreferableBackend(backend);
+    net_.setPreferableTarget(target);
+    try {
+        // İstiləşmə: ilk forward-larda jit / tuned kernel yığımı olur; bunu oyun başlamazdan edirik.
+        cv::Mat blob(std::vector<int>{1, 3, IN_H, IN_W}, CV_32F);
+        cv::randu(blob, 0.f, 1.f);
+        net_.setInput(blob);
+        net_.forward();
+        net_.forward();
+        backend_ = backend;
+        target_ = target;
+        return true;
+    } catch (const cv::Exception& e) {
+        std::cerr << "Xəbərdarlıq: backend işləmədi (" << e.what() << ")\n";
+        return false;
+    }
+}
+
+bool PoseTracker::load(const std::string& modelPath, int backend, int target) {
     try {
         net_ = cv::dnn::readNetFromONNX(modelPath);
     } catch (const cv::Exception& e) {
         std::cerr << "Xəta: model yüklənmədi: " << e.what() << '\n';
         return false;
     }
-    net_.setPreferableBackend(cv::dnn::DNN_BACKEND_OPENCV);
-    net_.setPreferableTarget(cv::dnn::DNN_TARGET_CPU);
     outNames_ = net_.getUnconnectedOutLayersNames();
     if (outNames_.size() != 2) {
         std::cerr << "Xəta: gözlənilməz model (2 çıxış olmalıdır: simcc_x, simcc_y)\n";
         return false;
     }
+    const bool isCpu = backend == cv::dnn::DNN_BACKEND_OPENCV && target == cv::dnn::DNN_TARGET_CPU;
+    if (!tryBackend(backend, target) && !isCpu) {
+        std::cerr << "CPU-ya qayıdıram.\n";
+        tryBackend(cv::dnn::DNN_BACKEND_OPENCV, cv::dnn::DNN_TARGET_CPU);
+    }
     return true;
+}
+
+std::string PoseTracker::backendDesc() const {
+    std::string b = "backend " + std::to_string(backend_);
+    if (backend_ == cv::dnn::DNN_BACKEND_OPENCV) b = "OpenCV";
+    else if (backend_ == cv::dnn::DNN_BACKEND_INFERENCE_ENGINE) b = "OpenVINO";
+    std::string t = "target " + std::to_string(target_);
+    if (target_ == cv::dnn::DNN_TARGET_CPU) t = "CPU";
+    else if (target_ == cv::dnn::DNN_TARGET_OPENCL) t = "OpenCL";
+    else if (target_ == cv::dnn::DNN_TARGET_OPENCL_FP16) t = "OpenCL FP16";
+    else if (target_ == cv::dnn::DNN_TARGET_CUDA) t = "CUDA";
+    else if (target_ == cv::dnn::DNN_TARGET_CUDA_FP16) t = "CUDA FP16";
+    return b + " / " + t;
 }
 
 Pose PoseTracker::infer(const cv::Mat& frame, const cv::Rect2f& box) {

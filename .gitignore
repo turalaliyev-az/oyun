@@ -5,7 +5,16 @@ __pycache__/
 
 # C++ yığılma qovluğu
 cpp/build/
+cpp/build-*/
 build/
 
 # Yerli rekordlar
 rekordlar.txt
+
+# Paketləmə
+packaging/output/
+*.AppImage
+
+# Kökdə qalmış yığılmış proqram və redaktor ayarları
+/reflex_arena
+.vscode/

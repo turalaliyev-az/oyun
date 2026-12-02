@@ -1,0 +1,107 @@
+name: Build
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+
+jobs:
+  linux-appimage:
+    runs-on: ubuntu-22.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build AppImage
+        run: packaging/build_appimage.sh
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReflexArena-Linux-x86_64
+          path: packaging/output/*.AppImage
+
+  windows:
+    runs-on: windows-2022
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download OpenCV 4.10.0
+        shell: pwsh
+        run: |
+          Invoke-WebRequest https://github.com/opencv/opencv/releases/download/4.10.0/opencv-4.10.0-windows.exe -OutFile opencv.exe
+          # Özü-açılan 7z arxivi: 7z (konsol proqramı) ilə açırıq ki, bitməsi gözlənilsin. Nəticə: .\opencv\build
+          7z x opencv.exe -y "-o$env:GITHUB_WORKSPACE" | Out-Null
+          if (-not (Test-Path "$env:GITHUB_WORKSPACE\opencv\build\OpenCVConfig.cmake")) {
+            Get-ChildItem opencv -Depth 1 | Select-Object -First 20 | Format-Table FullName
+            throw "OpenCV arxivi gözlənilən yerə açılmadı"
+          }
+      - name: Configure
+        run: cmake -S cpp -B build -A x64 -DOpenCV_DIR="$env:GITHUB_WORKSPACE/opencv/build"
+      - name: Build
+        run: cmake --build build --config Release
+      - name: Bundle
+        shell: pwsh
+        run: |
+          New-Item -ItemType Directory -Force dist | Out-Null
+          Copy-Item build\Release\reflex_arena.exe dist\
+          Copy-Item opencv\build\x64\vc16\bin\opencv_world4100.dll dist\
+          Copy-Item opencv\build\x64\vc16\bin\opencv_videoio_ffmpeg4100_64.dll dist\
+          # Visual C++ runtime: VC++ Redistributable quraşdırılmayan kompüterlərdə də işləsin
+          foreach ($d in 'msvcp140.dll','msvcp140_1.dll','msvcp140_2.dll','vcruntime140.dll','vcruntime140_1.dll','concrt140.dll') {
+            $p = Join-Path $env:WINDIR "System32\$d"
+            if (Test-Path $p) { Copy-Item $p dist\ }
+          }
+          Copy-Item -Recurse cpp\models dist\models
+          Copy-Item -Recurse cpp\fonts dist\fonts
+          Copy-Item packaging\windows\OXU.txt dist\
+      - name: Smoke test (exe və DLL-lər yüklənir)
+        shell: pwsh
+        run: |
+          cd dist
+          .\reflex_arena.exe --help
+          if ($LASTEXITCODE -ne 0) { throw "reflex_arena.exe işə düşmədi (kod $LASTEXITCODE)" }
+      - name: Zip
+        shell: pwsh
+        run: Compress-Archive -Path dist\* -DestinationPath ReflexArena-Windows-x64.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReflexArena-Windows-x64
+          path: ReflexArena-Windows-x64.zip
+
+  macos:
+    runs-on: macos-13
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install OpenCV
+        run: brew install opencv dylibbundler
+      - name: Configure
+        run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv4" -DCMAKE_INSTALL_RPATH="@executable_path/libs"
+      - name: Build
+        run: cmake --build build
+      - name: Bundle
+        run: |
+          mkdir -p dist/libs
+          cp build/reflex_arena dist/
+          cp -r cpp/models dist/models
+          cp -r cpp/fonts dist/fonts
+          dylibbundler -od -b -x dist/reflex_arena -d dist/libs -p @executable_path/libs
+          cd dist && zip -r ../ReflexArena-macOS.zip .
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ReflexArena-macOS
+          path: ReflexArena-macOS.zip
+
+  # Tag (v*) push olunanda hazır faylları hər kəsin yükləyə biləcəyi GitHub Release-ə qoy.
+  # Windows uğurludursa release yaradılır; Linux/macOS alınmasa da Windows faylı yüklənir.
+  release:
+    needs: [linux-appimage, windows, macos]
+    if: always() && startsWith(github.ref, 'refs/tags/') && needs.windows.result == 'success'
+    runs-on: ubuntu-22.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: artifacts
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: |
+            artifacts/**/*.zip
+            artifacts/**/*.AppImage
+          fail_on_unmatched_files: false

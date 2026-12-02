@@ -21,8 +21,11 @@ inline const cv::Scalar RED{60, 60, 255};
 
 enum Align { LEFT, CENTER, RIGHT };
 
-// FreeType şriftlərini yüklə. false = sadə Hershey şrifti (hərflər transliterasiya olunur).
-bool initFonts();
+// FreeType şriftlərini yüklə. Əvvəl paketdəki (exe yanında /fonts), sonra sistem yolları sınanır.
+// false = sadə Hershey şrifti (hərflər transliterasiya olunur). exeDir boş ola bilər.
+bool initFonts(const std::string& exeDir);
+// İstifadə olunan şrift yolunun adı (log üçün)
+std::string fontBackend();
 
 // org: sətrin baza xətti (sol / orta / sağ nöqtəsi, align-a görə). height: piksel.
 void text(cv::Mat& img, const std::string& s, cv::Point org, int height, const cv::Scalar& color,
@@ -40,6 +43,19 @@ void star(cv::Mat& img, cv::Point2f c, float r, float angle, const cv::Scalar& c
 void heart(cv::Mat& img, cv::Point c, int size, const cv::Scalar& color);
 // fn-in çəkdiyi hər şeyi alpha şəffaflığı ilə şəklin üstünə qoy
 void translucent(cv::Mat& img, double alpha, const std::function<void(cv::Mat&)>& fn);
+
+// Əl ilə "basılan" düymə: əl düymənin üzərində hold saniyə qalmalıdır.
+// Basılandan sonra əl çəkilməyincə yenidən basılmır.
+struct HoverButton {
+    cv::Rect rect;
+    float progress = 0;  // 0..1
+    bool armed = true;
+    bool hovered = false;
+    // requireUp: true = yalnız qaldırılmış əl (Hand::up), false = sallanmayan əl (Hand::active)
+    bool update(const Input& in, float dt, float hold, bool requireUp = true);
+};
+void button(cv::Mat& img, const HoverButton& b, const std::string& label, const cv::Scalar& accent,
+            int fontPx = 0, const std::string& sub = "");
 
 struct HudItem {
     std::string text;

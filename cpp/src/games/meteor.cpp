@@ -46,7 +46,7 @@ public:
         lives_ = 3;
         scoreF_ = 0;
         t_ = 0;
-        spawnM_ = 0.8f;
+        spawnM_ = 1.5f;  // ilk meteor bir az gec gəlsin
         spawnS_ = 2.0f;
         invuln_ = 0;
         flash_ = 0;
@@ -74,10 +74,10 @@ public:
             Meteor m;
             m.r = rnd(0.035f, 0.065f) * H_;
             m.p = {rnd(0.08f, 0.92f) * W_, -m.r};
-            m.v = {rnd(-0.08f, 0.08f) * W_, H_ * (0.35f + 0.018f * t_) * rnd(0.8f, 1.2f)};
+            m.v = {rnd(-0.08f, 0.08f) * W_, H_ * (0.3f + 0.012f * t_) * rnd(0.8f, 1.2f)};
             m.rot = rnd(0.f, 2 * PI);
             meteors_.push_back(m);
-            spawnM_ = std::max(0.22f, 0.95f - 0.018f * t_) * rnd(0.7f, 1.3f);
+            spawnM_ = std::max(0.3f, 1.4f - 0.02f * t_) * rnd(0.7f, 1.3f);  // yavaş başlayır
         }
         spawnS_ -= dt;
         if (spawnS_ <= 0) {
@@ -97,7 +97,7 @@ public:
             bool remove = it->p.y - it->r > H_ || it->p.x < -3 * it->r || it->p.x > W_ + 3 * it->r;
             if (!remove && b.valid && invuln_ <= 0 && hits(b, *it)) {
                 --lives_;
-                invuln_ = 1.5f;
+                invuln_ = 2.0f;
                 flash_ = 0.35f;
                 fx_.burst(it->p, {0, 140, 255}, 24, 1.3f);
                 fx_.popup(it->p, "-1 CAN", ui::col::RED);
@@ -176,13 +176,13 @@ private:
         b.headR = 0.36f * sw;
         b.ta = sh;
         b.tb = (p.ok(L_HIP) && p.ok(R_HIP)) ? (p.kp[L_HIP] + p.kp[R_HIP]) * 0.5f : sh + cv::Point2f(0, 1.5f * sw);
-        b.torsoR = 0.5f * sw;
+        b.torsoR = 0.45f * sw;
         b.valid = true;
         return b;
     }
 
     static bool hits(const Body& b, const Meteor& m) {
-        float r = m.r * 0.85f;  // bir az bağışlayan toqquşma
+        float r = m.r * 0.75f;  // bir az bağışlayan toqquşma
         return dist(m.p, b.head) < r + b.headR || distToSegment(m.p, b.ta, b.tb) < r + b.torsoR;
     }
 
