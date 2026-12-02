@@ -65,7 +65,10 @@ jobs:
           path: ReflexArena-Windows-x64.zip
 
   macos:
-    runs-on: macos-13
+    # macos-13 (Intel) maşınları GitHub-da istifadədən çıxıb; macos-latest Apple Silicon-dur
+    runs-on: macos-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v4
       - name: Install OpenCV
@@ -86,11 +89,17 @@ jobs:
         with:
           name: ReflexArena-macOS
           path: ReflexArena-macOS.zip
+      # macOS uzun çəkə bilər: release-i gözlətməmək üçün faylını hazır olanda özü əlavə edir
+      - if: startsWith(github.ref, 'refs/tags/')
+        uses: softprops/action-gh-release@v2
+        with:
+          files: ReflexArena-macOS.zip
 
   # Tag (v*) push olunanda hazır faylları hər kəsin yükləyə biləcəyi GitHub Release-ə qoy.
-  # Windows uğurludursa release yaradılır; Linux/macOS alınmasa da Windows faylı yüklənir.
+  # Windows uğurludursa release yaradılır; Linux alınmasa da Windows faylı yüklənir.
+  # macOS-u gözləmir (o, faylını özü əlavə edir).
   release:
-    needs: [linux-appimage, windows, macos]
+    needs: [linux-appimage, windows]
     if: always() && startsWith(github.ref, 'refs/tags/') && needs.windows.result == 'success'
     runs-on: ubuntu-22.04
     permissions:
