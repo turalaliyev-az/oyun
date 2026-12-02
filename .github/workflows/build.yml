@@ -71,10 +71,11 @@ jobs:
       contents: write
     steps:
       - uses: actions/checkout@v4
+      # Homebrew-in standart "opencv" paketi artıq 5.x-dir; layihə OpenCV 4 ilə yazılıb
       - name: Install OpenCV
-        run: brew install opencv dylibbundler
+        run: brew install opencv@4 dylibbundler
       - name: Configure
-        run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DOpenCV_DIR="$(brew --prefix opencv)/lib/cmake/opencv4" -DCMAKE_INSTALL_RPATH="@executable_path/libs"
+        run: cmake -S cpp -B build -DCMAKE_BUILD_TYPE=Release -DOpenCV_DIR="$(brew --prefix opencv@4)/lib/cmake/opencv4" -DCMAKE_INSTALL_RPATH="@executable_path/libs"
       - name: Build
         run: cmake --build build
       - name: Bundle
