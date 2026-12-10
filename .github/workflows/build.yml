@@ -2,7 +2,9 @@ name: Build
 
 on:
   push:
+    branches: ["main"]
     tags: ["v*"]
+  pull_request:
   workflow_dispatch:
 
 jobs:
@@ -12,6 +14,9 @@ jobs:
       - uses: actions/checkout@v4
       - name: Build AppImage
         run: packaging/build_appimage.sh
+      - name: Smoke test (AppImage işə düşür)
+        run: |
+          APPIMAGE_EXTRACT_AND_RUN=1 packaging/output/ReflexArena-x86_64.AppImage --help
       - uses: actions/upload-artifact@v4
         with:
           name: ReflexArena-Linux-x86_64
@@ -86,6 +91,8 @@ jobs:
           cp -r cpp/fonts dist/fonts
           dylibbundler -od -b -x dist/reflex_arena -d dist/libs -p @executable_path/libs
           cd dist && zip -r ../ReflexArena-macOS.zip .
+      - name: Smoke test
+        run: cd dist && ./reflex_arena --help
       - uses: actions/upload-artifact@v4
         with:
           name: ReflexArena-macOS

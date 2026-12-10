@@ -1,7 +1,7 @@
 // Reflex Arena (C++): kamera + bədən izləmə ilə oynanan mini oyunlar toplusu.
 //
 // İdarəetmə:
-//   Menyu   : əlini qaldırıb kartın üzərində saxla, və ya 1-5 (cari bölmədə); Tab — növbəti bölmə
+//   Menyu   : əlini qaldırıb kartın üzərində saxla, və ya 1-9 (cari bölmədə); Tab — növbəti bölmə
 //   Oyunda  : Esc / M — menyuya qayıt; P — fasilə; nəzəriyyə oyunlarında 1-3 — seçim
 //   Nəticə  : "Yenidən" / "Menyu" düymələri (əl ilə), R — yenidən, M / Esc — menyu
 //   Hər yerdə: F — tam ekran, S — skelet, Q — çıxış
@@ -126,9 +126,10 @@ private:
 
 using ui::HoverButton;
 
-constexpr int CATEGORIES = 3;
-const char* CATEGORY_NAMES[CATEGORIES] = {"Hərəkət oyunları", "İdman", "Oyun nəzəriyyəsi"};
-const cv::Scalar CATEGORY_COLORS[CATEGORIES] = {{0, 220, 255}, {90, 140, 255}, {250, 190, 90}};
+constexpr int CATEGORIES = 4;
+const char* CATEGORY_NAMES[CATEGORIES] = {"Hərəkət oyunları", "İdman oyunları", "İdmançılar üçün",
+                                          "Oyun nəzəriyyəsi"};
+const cv::Scalar CATEGORY_COLORS[CATEGORIES] = {{0, 220, 255}, {90, 140, 255}, {120, 230, 120}, {250, 190, 90}};
 
 void drawSkeleton(cv::Mat& img, const Pose& p, float s) {
     static const int BONES[][2] = {{5, 6},   {5, 7},   {7, 9},   {6, 8},   {8, 10},  {5, 11},
@@ -285,7 +286,7 @@ private:
     std::vector<std::unique_ptr<Game>> games_;
     std::vector<HoverButton> cards_;  // games_ ilə eyni indekslər
     HoverButton btnAgain_, btnMenu_, tabs_[CATEGORIES];
-    int category_ = 0;  // menyu sırası: 0 = hərəkət, 1 = idman, 2 = oyun nəzəriyyəsi
+    int category_ = 0;  // menyu sırası: 0 = hərəkət, 1 = idman oyunları, 2 = idmançılar üçün, 3 = oyun nəzəriyyəsi
     std::unique_ptr<Records> rec_;
     Game* cur_ = nullptr;
     int curIdx_ = 0;
@@ -304,7 +305,7 @@ private:
 
 // Menyu bölməsi c-dəki oyunların games_ indeksləri
 std::vector<int> App::gamesInCategory(int c) const {
-    static const int ORDER[CATEGORIES] = {0, 2, 1};  // Game::category() → menyu sırası
+    static const int ORDER[CATEGORIES] = {0, 3, 1, 2};  // Game::category() → menyu sırası
     std::vector<int> v;
     for (int i = 0; i < int(games_.size()); ++i)
         if (ORDER[games_[i]->category()] == c) v.push_back(i);
@@ -366,7 +367,7 @@ void App::menu(cv::Mat& f, float dt) {
     textMid(f, "REFLEX ARENA", {W / 2, int(0.075f * H)}, int(50 * s), col::WHITE);
 
     // Bölmə sekmələri: o birinin üzərində əli saxlayanda bölmə dəyişir
-    const int tw = int(0.22f * W), th = int(0.07f * H), ty = int(0.13f * H), tg = int(0.015f * W);
+    const int tw = int(0.215f * W), th = int(0.07f * H), ty = int(0.13f * H), tg = int(0.012f * W);
     const int tx0 = (W - CATEGORIES * tw - (CATEGORIES - 1) * tg) / 2;
     for (int c = 0; c < CATEGORIES; ++c) {
         HoverButton& t = tabs_[c];
@@ -383,7 +384,7 @@ void App::menu(cv::Mat& f, float dt) {
         if (!act && t.progress > 0)
             panel(f, {t.rect.x, t.rect.y, std::max(1, int(t.rect.width * t.progress)), t.rect.height}, cc, 0.35, tr);
         roundRect(f, t.rect, tr, cc, std::max(2, int((act || t.hovered ? 3 : 2) * s)));
-        textMid(f, CATEGORY_NAMES[c], {t.rect.x + tw / 2, t.rect.y + th / 2}, int(22 * s),
+        textMid(f, CATEGORY_NAMES[c], {t.rect.x + tw / 2, t.rect.y + th / 2}, int(21 * s),
                 act ? col::WHITE : col::GREY);
     }
     textMid(f, "Əlini qaldırıb kartın üzərində saxla  ·  1–" + std::to_string(gamesInCategory(category_).size()) +
@@ -392,17 +393,26 @@ void App::menu(cv::Mat& f, float dt) {
 
     const std::vector<int> idx = gamesInCategory(category_);
     const int n = int(idx.size());
-    const int cols = std::max(4, n);
+    // Çox oyunlu bölmələrdə kartlar iki sətirdə düzülür (7-9 oyun bir sətirə sığmır)
+    const bool twoRows = n > 6;
+    const int cols = twoRows ? (n + 1) / 2 : std::max(4, n);
     const float gap = 0.022f * W;
-    const int cw = int((W - gap * (cols + 1)) / cols), ch = int(0.44f * H), y0 = int(0.28f * H);
-    const int x0 = (W - (n * cw + (n - 1) * int(gap))) / 2;  // kartları ortala
+    const int cw = int((W - gap * (cols + 1)) / cols);
+    const int ch = twoRows ? int(0.30f * H) : int(0.44f * H);
+    const int y0 = int((twoRows ? 0.26f : 0.28f) * H);
+    const int rowStep = ch + int(0.03f * H);
     const int rad = int(18 * s);
+    const float fs = clampf(cw / (0.22f * W), 0.72f, 1.f);  // dar kartlarda şriftlər kiçilir
     int chosen = -1;
     for (int k = 0; k < n; ++k) {
         const int i = idx[k];
         Game& g = *games_[i];
         HoverButton& card = cards_[i];
-        card.rect = cv::Rect(x0 + k * (cw + int(gap)), y0, cw, ch);
+        const int row = twoRows ? k / cols : 0;
+        const int col = twoRows ? k % cols : k;
+        const int rowCount = twoRows ? std::min(cols, n - row * cols) : n;
+        const int x0r = (W - (rowCount * cw + (rowCount - 1) * int(gap))) / 2;  // sətri ortala
+        card.rect = cv::Rect(x0r + col * (cw + int(gap)), y0 + row * rowStep, cw, ch);
         if (stateTime_ > 0.8f && card.update(in_, dt, 1.2f)) chosen = i;
 
         const cv::Rect& r = card.rect;
@@ -415,26 +425,35 @@ void App::menu(cv::Mat& f, float dt) {
         }
         roundRect(f, r, rad, ac, std::max(2, int((card.progress > 0 ? 5 : 2) * s)));
 
-        cv::Point ic(cx, r.y + int(0.105f * H));
-        g.drawIcon(f, ic, int(0.05f * H));
-        if (card.progress > 0) ring(f, ic, int(0.05f * H + 12 * s), card.progress, col::WHITE, std::max(2, int(5 * s)));
+        // İki sətirli rejimdə kart alçaqdır: ikon, başlıq və mətn yığcam düzülür
+        const int iconR = int((twoRows ? 0.038f : 0.05f) * H);
+        cv::Point ic(cx, r.y + (twoRows ? int(0.13f * ch) : int(0.105f * H)));
+        g.drawIcon(f, ic, iconR);
+        if (card.progress > 0) ring(f, ic, iconR + int(12 * s), card.progress, col::WHITE, std::max(2, int(5 * s)));
 
-        cv::Point badge(r.x + int(24 * s), r.y + int(24 * s));
-        cv::circle(f, badge, int(15 * s), ac, -1, cv::LINE_AA);
-        textMid(f, std::to_string(k + 1), badge, int(20 * s), col::BLACK, true, false);
+        cv::Point badge(r.x + int((twoRows ? 20 : 24) * s), r.y + int((twoRows ? 20 : 24) * s));
+        cv::circle(f, badge, int((twoRows ? 13 : 15) * s), ac, -1, cv::LINE_AA);
+        textMid(f, std::to_string(k + 1), badge, int((twoRows ? 18 : 20) * s), col::BLACK, true, false);
 
-        int ty = r.y + int(0.215f * H);
-        for (const auto& l : wrap(g.title(), int(26 * s), r.width - int(20 * s), true)) {
-            text(f, l, {cx, ty}, int(26 * s), col::WHITE, CENTER);
-            ty += int(30 * s);
+        const int titleH = int((twoRows ? 23 : 26) * s * fs);
+        int ty = r.y + (twoRows ? int(0.40f * ch) : int(0.215f * H));
+        int lineNo = 0;
+        for (const auto& l : wrap(g.title(), titleH, r.width - int(16 * s), true)) {
+            if (lineNo++ >= (twoRows ? 2 : 4)) break;
+            text(f, l, {cx, ty}, titleH, col::WHITE, CENTER);
+            ty += int((twoRows ? 26 : 30) * s * fs);
         }
         ty += int(4 * s);
-        for (const auto& l : wrap(g.hint(), int(17 * s), r.width - int(30 * s), false)) {
-            text(f, l, {cx, ty}, int(17 * s), col::GREY, CENTER, false, false);
-            ty += int(22 * s);
+        const int hintH = int((twoRows ? 14 : 17) * s * fs);
+        lineNo = 0;
+        for (const auto& l : wrap(g.hint(), hintH, r.width - int(22 * s), false)) {
+            if (lineNo++ >= (twoRows ? 2 : 5)) break;
+            text(f, l, {cx, ty}, hintH, col::GREY, CENTER, false, false);
+            ty += int((twoRows ? 19 : 22) * s * fs);
         }
-        text(f, "Rekord: " + std::to_string(rec_->get(g.id())), {cx, r.y + r.height - int(16 * s)}, int(21 * s), ac,
-             CENTER);
+        const int best = rec_->get(g.id());
+        text(f, "Rekord: " + (best > 0 ? g.formatScore(best) : std::string("—")),
+             {cx, r.y + r.height - int((twoRows ? 14 : 16) * s)}, int((twoRows ? 17 : 21) * s * fs), ac, CENTER);
     }
     textMid(f, "F: tam ekran     S: skelet     P: fasilə (oyunda)     Q / Esc: çıxış", {W / 2, int(0.965f * H)}, int(18 * s), col::GREY,
             false);
@@ -446,16 +465,26 @@ void App::countdown(cv::Mat& f) {
     const int W = f.cols, H = f.rows;
     cur_->draw(f, in_);
     const float t = stateTime_;
-    textMid(f, cur_->title(), {W / 2, int(0.30f * H)}, int(44 * s_), cur_->accent());
-    if (t < 3.f) {
-        textMid(f, "Hazır ol!", {W / 2, int(0.40f * H)}, int(30 * s_), col::WHITE);
+    // Animasiyası olan oyunlarda solda "Necə oynanır?" paneli, geri sayım sağda və daha uzun (5 san)
+    const bool demo = cur_->hasDemo();
+    const float total = demo ? 5.f : 3.f;
+    if (demo) {  // oyun qatını tündləşdir ki, panel və geri sayım aydın görünsün
+        panel(f, {0, 0, W, H}, col::PANEL, 0.7);
+        const cv::Rect dr(int(16 * s_), int(80 * s_), int(0.42f * W), H - int(96 * s_));
+        panel(f, dr, col::PANEL, 1.0, int(14 * s_));  // altdakı oyunun öz kiçik paneli görünməsin
+        cur_->drawDemo(f, dr, t);
+    }
+    const int cx = demo ? int(0.74f * W) : W / 2;
+    textMid(f, cur_->title(), {cx, int(0.30f * H)}, int((demo ? 38 : 44) * s_), cur_->accent());
+    if (t < total) {
+        textMid(f, "Hazır ol!", {cx, int(0.40f * H)}, int(30 * s_), col::WHITE);
         float frac = t - std::floor(t);
         int size = int((150 + 60 * (1 - frac)) * s_);
-        textMid(f, std::to_string(3 - int(t)), {W / 2, int(0.58f * H)}, size, col::WHITE);
+        textMid(f, std::to_string(int(total) - int(t)), {cx, int(0.58f * H)}, size, col::WHITE);
     } else {
-        textMid(f, "BAŞLA!", {W / 2, int(0.55f * H)}, int(110 * s_), col::GREEN);
+        textMid(f, "BAŞLA!", {cx, int(0.55f * H)}, int((demo ? 90 : 110) * s_), col::GREEN);
     }
-    if (t >= 3.5f) enter(State::PLAYING);
+    if (t >= total + 0.5f) enter(State::PLAYING);
 }
 
 void App::playing(cv::Mat& f, float dt) {
@@ -485,31 +514,34 @@ void App::result(cv::Mat& f, float dt) {
     const float s = s_;
     cur_->draw(f, in_);
     panel(f, {0, 0, W, H}, col::PANEL, 0.45);
-    cv::Rect box(int(0.2f * W), int(0.10f * H), int(0.6f * W), int(0.78f * H));
+    // Panel ortada, düymələr onun iki yanında sinə hündürlüyündə: əl rahat çatır
+    cv::Rect box(int(0.32f * W), int(0.10f * H), int(0.36f * W), int(0.78f * H));
     panel(f, box, col::PANEL, 0.85, int(24 * s));
     roundRect(f, box, int(24 * s), cur_->accent(), std::max(2, int(3 * s)));
 
     const int cx = W / 2;
     textMid(f, cur_->title(), {cx, box.y + int(0.06f * H)}, int(30 * s), cur_->accent());
     textMid(f, "Oyun bitdi!", {cx, box.y + int(0.14f * H)}, int(46 * s), col::WHITE);
-    textMid(f, "Xal: " + std::to_string(lastScore_), {cx, box.y + int(0.25f * H)}, int(60 * s), col::WHITE);
+    textMid(f, cur_->scoreName() + ": " + cur_->formatScore(lastScore_), {cx, box.y + int(0.25f * H)}, int(56 * s),
+            col::WHITE);
     if (newRecord_)
         textMid(f, "YENİ REKORD!", {cx, box.y + int(0.33f * H)}, int(32 * s), col::GOLD);
     else
-        textMid(f, "Rekord: " + std::to_string(prevRecord_), {cx, box.y + int(0.33f * H)}, int(26 * s), col::GREY);
+        textMid(f, "Rekord: " + (prevRecord_ > 0 ? cur_->formatScore(prevRecord_) : std::string("—")),
+                {cx, box.y + int(0.33f * H)}, int(26 * s), col::GREY);
     // Oyunun izahı / dərsi (ən çox 4 sətir)
     int ny = box.y + int(0.41f * H);
-    auto lines = wrap(cur_->resultNote(), int(19 * s), box.width - int(70 * s), false);
-    for (size_t i = 0; i < lines.size() && i < 4; ++i, ny += int(27 * s))
-        textMid(f, lines[i], {cx, ny}, int(19 * s), col::WHITE, false);
+    auto lines = wrap(cur_->resultNote(), int(17 * s), box.width - int(40 * s), false);
+    for (size_t i = 0; i < lines.size() && i < 7; ++i, ny += int(24 * s))
+        textMid(f, lines[i], {cx, ny}, int(17 * s), col::WHITE, false);
 
-    const int bw = int(0.2f * W), bh = int(0.11f * H), by = box.y + box.height - bh - int(0.07f * H);
-    btnAgain_.rect = cv::Rect(cx - bw - int(16 * s), by, bw, bh);
-    btnMenu_.rect = cv::Rect(cx + int(16 * s), by, bw, bh);
+    const int bw = int(0.19f * W), bh = int(0.24f * H), by = int(0.36f * H);
+    btnAgain_.rect = cv::Rect(box.x - bw - int(0.012f * W), by, bw, bh);
+    btnMenu_.rect = cv::Rect(box.x + box.width + int(0.012f * W), by, bw, bh);
     bool again = false, toMenu = false;
-    if (stateTime_ > 1.0f) {  // oyunun sonunda qaldırılmış əl dərhal düyməni basmasın
-        again = btnAgain_.update(in_, dt, 1.0f);
-        toMenu = btnMenu_.update(in_, dt, 1.0f);
+    if (stateTime_ > 1.0f) {  // oyunun sonunda düymənin üstündə qalmış əl dərhal basmasın
+        again = btnAgain_.update(in_, dt, 1.0f, false);  // sallanmayan istənilən əl (qaldırmaq şərt deyil)
+        toMenu = btnMenu_.update(in_, dt, 1.0f, false);
     }
     button(f, btnAgain_, "Yenidən", col::GREEN);
     button(f, btnMenu_, "Menyu", col::YELLOW);
@@ -635,6 +667,26 @@ int App::run(int argc, char** argv) {
     games_.push_back(makeWallGame());
     games_.push_back(makeGoalieGame());
     games_.push_back(makeBalanceGame());
+    games_.push_back(makeReactionGame());
+    games_.push_back(makeJumpGame());
+    games_.push_back(makeAgilityGame());
+    games_.push_back(makeSpeedGame());
+    games_.push_back(makeStanceGame());
+    games_.push_back(makePushupGame());
+    games_.push_back(makePlankGame());
+    games_.push_back(makeFlexGame());
+    games_.push_back(makeBalloonGame());
+    games_.push_back(makeMoleGame());
+    games_.push_back(makeMemoryGame());
+    games_.push_back(makeRhythmGame());
+    games_.push_back(makeBoxingGame());
+    games_.push_back(makeBasketGame());
+    games_.push_back(makePenaltyGame());
+    games_.push_back(makeDanceGame());
+    games_.push_back(makeUltimatumGame());
+    games_.push_back(makePenniesGame());
+    games_.push_back(makeMontyGame());
+    games_.push_back(makePublicGoodsGame());
     cards_.resize(games_.size());
     rec_ = std::make_unique<Records>(recordsPath());
 

@@ -1,0 +1,5 @@
+RTMPose-s bədən pozası modeli (rtmpose-s.onnx)
+
+Mənbə arxiv: https://download.openmmlab.com/mmpose/v1/projects/rtmposev1/onnx_sdk/rtmpose-s_simcc-body7_pt-body7_420e-256x192-acd4a1ef_20230504.zip
+Layihə: https://github.com/open-mmlab/mmpose (OpenMMLab)
+Lisenziya: Apache License 2.0 — tam mətn: https://www.apache.org/licenses/LICENSE-2.0

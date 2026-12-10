@@ -1,7 +1,8 @@
 REFLEX ARENA — Windows
 ======================
 
-Kamera qarşısında bədən hərəkətləri ilə oynanan 12 oyun.
+Kamera qarşısında bədən hərəkətləri ilə oynanan oyunlar və idmançılar üçün ölçmə testləri
+(reaksiya, tullanma hündürlüyü, çeviklik, sürət, tarazlıq, təkan, plank, əyilmə).
 
 İşə salmaq
 ----------
@@ -16,7 +17,7 @@ Kameradan 1.5–2 metr, idman oyunlarında 2.5–3 metr aralı durun.
 
 İdarəetmə
 ---------
-- Menyu: əlini qaldırıb oyun kartının üzərində saxla, və ya 1–5 düymələri; Tab — növbəti bölmə
+- Menyu: əlini qaldırıb oyun kartının üzərində saxla, və ya 1–9 düymələri; Tab — növbəti bölmə
 - Oyunda: P — fasilə, Esc / M — menyuya qayıt
 - Hər yerdə: F — tam ekran, S — skelet, Q — çıxış
 

@@ -5,6 +5,7 @@
 //         ulduz tullanması — əllər başdan yuxarı + ayaqlar aralı → əllər aşağı + ayaqlar bitişik.
 //         diz qaldırma — diz omba səviyyəsinə qalxır, ayaqlar növbə ilə.
 #include "games/sport_util.hpp"
+#include "games/demo.hpp"
 
 namespace ra {
 namespace {
@@ -86,7 +87,26 @@ public:
         return "Çömbəl, tullan, dizini qaldır: hər hərəkətdə hədəf sayına vaxtında çat.";
     }
     cv::Scalar accent() const override { return {200, 230, 80}; }
-    int category() const override { return 2; }
+    int category() const override { return 3; }
+
+    bool hasDemo() const override { return true; }
+    void drawDemo(cv::Mat& img, cv::Rect r, float t) const override {
+        static const demo::Anim A = [] {
+            demo::Figure sq = demo::withLegs(demo::withArms(demo::stand(), -180, -180, 0, 0), -150, -95, -30, -85);
+            sq.drop = 0.75f;
+            demo::Figure jk = demo::withLegs(demo::withArms(demo::stand(), -240, -255, 60, 75), -118, -115, -62, -65);
+            demo::Figure k1 = demo::stand(), k2 = demo::stand();
+            k1.thigh[0] = 0.35f;
+            k1.legs[0] = -90;
+            k2.thigh[1] = 0.35f;
+            k2.legs[2] = -90;
+            return demo::Anim().key(demo::stand(), 0.5f, 0.1f).key(sq, 0.5f, 0.2f).key(demo::stand(), 0.4f, 0.2f).key(jk, 0.4f, 0.2f)
+                .key(demo::stand(), 0.3f, 0.1f).key(k1, 0.25f, 0.1f).key(demo::stand(), 0.25f, 0.1f).key(k2, 0.25f, 0.1f);
+        }();
+        demo::panel(img, r, A, t, accent(), "Necə edilir?",
+              {"3 hərəkət: çömbəlmə, ulduz tullanması, diz qaldırma", "Hər birinin hədəf sayı və vaxtı var"}, accent(),
+              accent());
+    }
 
     void drawIcon(cv::Mat& img, cv::Point c, int r) const override {
         float t = 0.5f + 0.5f * std::sin(float(cv::getTickCount()) / cv::getTickFrequency() * 3);
@@ -102,6 +122,7 @@ public:
         ex_ = 0;
         totalReps_ = 0;
         completed_ = 0;
+        finished_ = false;  // yenidən oynananda əvvəlki oyunun "bitdi" vəziyyəti qalmasın
         fx_.clear();
         fx_.setScale(sc_);
         startExercise();

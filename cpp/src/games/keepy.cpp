@@ -1,6 +1,7 @@
 // Top saxla: topu başınla, əllərinlə, dizlərinlə və ayaqlarınla havada saxla, yerə düşməsin.
 // Toxunuş zamanı bədən hissəsinin sürəti topa ötürülür. 3 top (can) var; 40 xaldan sonra ikinci top gəlir.
 #include "games/sport_util.hpp"
+#include "games/demo.hpp"
 
 #include <optional>
 
@@ -34,6 +35,22 @@ public:
     }
     cv::Scalar accent() const override { return {40, 200, 255}; }
     int category() const override { return 2; }
+
+    bool hasDemo() const override { return true; }
+    void drawDemo(cv::Mat& img, cv::Rect r, float t) const override {
+        using namespace demo;
+        static const Anim A = Anim()
+                                  .key(withArms(stand(), -100, -95, -60, 0), 0.5f, 0.f)   // əl aşağıda, top yuxarıda
+                                  .key(withArms(stand(), -100, -95, 40, 85), 0.5f, 0.f);  // əl yuxarı vurur
+        const float D = A.duration();
+        panel(img, r, A, t, accent(), "Necə oynanır?",
+              {"Topu əlinlə, başınla və ya dizinlə yuxarı vur", "Top yerə düşməsin — 3 topun var"}, accent(),
+              ui::col::WHITE, [D](cv::Mat& m, const Joints& j, float tt) {
+                  const float c = std::fmod(tt, D) / D;  // 0.5-də əl topa dəyir
+                  const float h = 1.3f * j.u * std::fabs(std::cos(PI * c));
+                  sport::drawBall(m, j.hand[1] + cv::Point2f(0, -0.45f * j.u - h), 0.4f * j.u, c * 6);
+              });
+    }
 
     void drawIcon(cv::Mat& img, cv::Point c, int r) const override {
         sport::drawBall(img, cv::Point2f(c) + cv::Point2f(0, -0.25f * r), 0.5f * r, 0.3f);

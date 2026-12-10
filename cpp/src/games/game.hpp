@@ -26,8 +26,16 @@ public:
 
     // true: oyun əl kursorlarını özü çəkir (məs. kəsici bıçaq izi)
     virtual bool drawsOwnCursors() const { return false; }
-    // Kateqoriya: 0 = hərəkət oyunları, 1 = oyun nəzəriyyəsi, 2 = idman
+    // Kateqoriya: 0 = hərəkət oyunları, 1 = oyun nəzəriyyəsi, 2 = idman oyunları, 3 = idmançılar üçün
     virtual int category() const { return 0; }
+    // Nəticənin adı və göstərilməsi (ölçmə testləri üçün: "Hündürlük" / "42 sm", "Orta vaxt" / "312 ms").
+    // score() həmişə "böyük = yaxşı" olmalıdır, çünki rekord ən böyük dəyərdir.
+    virtual std::string scoreName() const { return "Xal"; }
+    virtual std::string formatScore(int s) const { return std::to_string(s); }
+    // "Necə oynanır?" animasiyası: geri sayım ekranında (və bəzi oyunların gözləmə anlarında)
+    // hərəkəti göstərən panel. t — animasiya vaxtı (saniyə).
+    virtual bool hasDemo() const { return false; }
+    virtual void drawDemo(cv::Mat& img, cv::Rect r, float t) const { (void)img; (void)r; (void)t; }
     // Oyun zamanı basılan düymələr (rəqəmlər: seçimlərin klaviatura alternativi)
     virtual void onKey(int key) { (void)key; }
     // Nəticə ekranında göstərilən izah (məs. öyrənilən dərs)
@@ -49,5 +57,29 @@ std::unique_ptr<Game> makeTrainerGame();
 std::unique_ptr<Game> makeWallGame();
 std::unique_ptr<Game> makeGoalieGame();
 std::unique_ptr<Game> makeBalanceGame();
+// İdmançılar üçün (ölçmə testləri)
+std::unique_ptr<Game> makeReactionGame();
+std::unique_ptr<Game> makeJumpGame();
+std::unique_ptr<Game> makeAgilityGame();
+std::unique_ptr<Game> makeSpeedGame();
+std::unique_ptr<Game> makeStanceGame();
+std::unique_ptr<Game> makePushupGame();
+std::unique_ptr<Game> makePlankGame();
+std::unique_ptr<Game> makeFlexGame();
+// Yeni hərəkət oyunları
+std::unique_ptr<Game> makeBalloonGame();
+std::unique_ptr<Game> makeMoleGame();
+std::unique_ptr<Game> makeMemoryGame();
+std::unique_ptr<Game> makeRhythmGame();
+// Yeni idman oyunları
+std::unique_ptr<Game> makeBoxingGame();
+std::unique_ptr<Game> makeBasketGame();
+std::unique_ptr<Game> makePenaltyGame();
+std::unique_ptr<Game> makeDanceGame();
+// Yeni nəzəriyyə oyunları
+std::unique_ptr<Game> makeUltimatumGame();
+std::unique_ptr<Game> makePenniesGame();
+std::unique_ptr<Game> makeMontyGame();
+std::unique_ptr<Game> makePublicGoodsGame();
 
 }  // namespace ra

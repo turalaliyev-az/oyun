@@ -5,7 +5,8 @@ OpenCV DNN + RTMPose modeli istifadə olunur.
 
 ## Oyunlar
 
-Menyuda üç bölmə var: **Hərəkət oyunları**, **İdman** və **Oyun nəzəriyyəsi**. Rəqəmlər hər bölmədə ayrıca sayılır.
+Menyuda dörd bölmə var: **Hərəkət oyunları**, **İdman oyunları**, **İdmançılar üçün** və **Oyun nəzəriyyəsi**.
+Rəqəmlər hər bölmədə ayrıca sayılır.
 
 | Bölmə | Oyun | Qısa qayda |
 |---|------|------------|
@@ -16,13 +17,47 @@ Menyuda üç bölmə var: **Hərəkət oyunları**, **İdman** və **Oyun nəzə
 | Nəzəriyyə | Məhbus Dilemması | 4 rəqib, hər birinin gizli strategiyası var (Tit-for-Tat, Grim Trigger, Pavlov...). Hər raundda əməkdaşlıq və ya xəyanət seç; raund sayı bilinmir |
 | Nəzəriyyə | Daş-Qayçı-Kağız | 15 raund, seçim bədən pozası ilə. AI vərdişlərini öyrənib istismar edir; ən yaxşı müdafiə — Nash tarazlığı (hər seçim 1/3) |
 | Nəzəriyyə | Nim | 3 oyun, AI getdikcə güclənir. Bir sıradan daş götür, sonuncunu götürən qazanır; strategiya ikilik XOR-dadır |
+| Nəzəriyyə | Ultimatum Oyunu | 100 manatı bölüşdür, rəqib qəbul/rədd edir; rəqibin gizli "həddi" var. Ədalət hissinin iqtisadi qərarlara təsiri |
+| Nəzəriyyə | Qəpik Atma | 15 raund: üz seç, AI-nin seçimi ilə eyni olsa qazanırsan. AI vərdişlərini öyrənir; ən yaxşı müdafiə 1/2 ehtimalla təsadüfi oynamaqdır |
+| Nəzəriyyə | Monty Hall | 6 raund: qapını seç, aparıcı boş qapını açır, qal/dəyiş. Statistika göstərir: dəyişdirmək 2/3 qazandırır |
+| Nəzəriyyə | İctimai Sərvət | 5 raund: 10 qəpikdən neçəsini ortaq qazana qoyacaqsan? Cəmi ×1.6 olub hamıya bölünür; fribiter dərsi |
+| Hərəkət | Balon Patlatma | 45 saniyə: qalxan balonları partlat, bomba balonlardan qaç; qızıl balon nadir və sürətlidir |
+| Hərəkət | Köstəbək Vurma | 45 saniyə: 3x3 çuxurda köstəbəkləri sürətlə vur; qızıl köstəbək bonus, bomba xal aparır |
+| Hərəkət | Yaddaş Ustası | Simon tipli: yanan rəng ardıcıllığını yadda saxla və təkrar et; hər səviyyədə bir rəng artır |
+| Hərəkət | Ritm Arenası | 60 saniyə: 4 zolaqdan düşən notları xəttə çatanda əl ilə vur; mükəmməl vaxt +20, sürət artır |
 | İdman | Top saxla | Topu başla, əllə, dizlə və ayaqla havada saxla; 3 top (can), 40 xaldan sonra ikinci top |
-| İdman | Məşqçi | Çömbəlmə (10), ulduz tullanması (12), diz qaldırma (16) — hər birinin vaxtı var, təkrarlar avtomatik sayılır |
 | İdman | Divardan keç | 12 divar: bədənini boşluğun formasına sal, boşluq bəzən yandadır; sarı kontur hara durmalı olduğunu göstərir |
 | İdman | Qapıçı | 20 zərbə: topu əllə, başla və ya gövdə ilə tut (uçuşun sonunda toxunmaq da sayılır); zərbələr əlin çatdığı yerə gedir, uzaq künclər əlavə xal verir |
 | İdman | Balans | Qarşında taxta peyda olur — əllərini sarı tutacaqlara qoyub tut. Taxtanı əyərək üstündəki topu saxla; yandan uçan quşlardan taxtanı qaldırıb-endirərək, yuxarıdan düşən daşlardan topu yana yuvarlayaraq qoru. Taxtanı buraxsan və ya top düşsə, can gedir |
+| İdman | Boks Çuvalı | 45 saniyə: çuval sağda-solda peyda olur; zərbə gücü əl sürətindən asılıdır, ardıcıl vuruşlar kombo verir |
+| İdman | Basketbol | Əlini çiynindən yuxarı qaldırıb topu tut, sürətlə yelləyib səbətə at; uzaq atış əlavə xal verir. 12 top |
+| İdman | Cərimə Zərbəsi | 10 zərbə: topuqla vur, qapıçı bir küncü bağlayır — boş küncə qol, üst künc +5, dirəyə dəymə riski var |
+| İdman | Rəqs Meydanı | 4 xana (sol/yuxarı/aşağı/sağ): yanan xanaya ayağını bas; hədəf vaxtı getdikcə qısalır |
 
 Oyun nəzəriyyəsi oyunlarının sonunda nəticə ekranı öyrənilən dərsi izah edir.
+
+### İdmançılar üçün
+
+Fiziki hazırlığı ölçən testlər. Nəticə öz vahidi ilə saxlanır (rekord = ən yaxşı nəticə), ona görə
+irəliləyişi izləmək olar. Bütün bədən (topuqlar da) kamerada görünməlidir — 2.5–3 metr.
+
+| Test | Nə ölçür | Necə |
+|---|---|---|
+| Məşqçi | Dözümlülük | Çömbəlmə (10), ulduz tullanması (12), diz qaldırma (16) — hər birinin vaxtı var |
+| Reaksiya testi | Reaksiya vaxtı (ms) | Əllər sinədə; işıq yanan kimi ona toxun. 12 cəhdin ortası; vaxtından əvvəl tərpənmək ayrıca sayılır |
+| Tullanma | Şaquli tullanma (sm) | Havada qalma müddətindən: h = g·t²/8 — kameranın məsafəsindən asılı deyil. 3 cəhd, ən yaxşısı |
+| Çeviklik | Yan hərəkət sürəti | 30 saniyədə iki zolaq arasında neçə keçid; bir keçidin orta vaxtı |
+| Sürət | Addım tezliyi | 15 saniyə yerində qaçış: addım sayı və saniyədə addım |
+| Tarazlıq testi | Bir ayaq üstə tarazlıq (san) | Sağ, sonra sol ayaq üstə, hər birində 30 saniyəyə qədər; ayaqlar arasındakı fərq də göstərilir |
+| Push-up Sayğacı | Dözümlülük (təkan sayı) | 30 saniyə: bədən düz, dirsək bükülür və tam açılır; hər təkan 10 xal |
+| Plank Taymeri | Özək dayanıqlığı (san) | Plankda nə qədər dayana bilirsən (90 saniyəyə qədər); vəziyyət pozulanda vaxt dayanır, 4 saniyə düzəlməsən bitir |
+| Əyilmə Testi | Elastiklik (sm) | Ayaq üstə irəli əyil: əllərin topuqdan nə qədər aşağı endiyi sm ilə; 3 cəhd, ən yaxşısı |
+
+İdman oyunlarında və idmançı testlərində başlamazdan əvvəl geri sayım ekranında **"Necə oynanır?"** animasiyası
+hərəkəti göstərir (geri sayım 5 saniyədir); testlərin gözləmə anlarında da küncdə kiçik nümunə paneli var.
+
+Reaksiya vaxtına kameranın və AI-nın gecikməsi də daxildir (~50–100 ms), ona görə nəticələri eyni kompüterdə
+müqayisə etmək düzgündür.
 
 Rekordlar `build/rekordlar.txt` faylında saxlanır.
 
@@ -66,7 +101,8 @@ Hazır paketlər [GitHub Actions](.github/workflows/build.yml) ilə yığılır 
   (Docker tələb olunur).
 - **Windows:** `ReflexArena-Windows-x64.zip` — aç, `reflex_arena.exe` işlət (OpenCV DLL-ləri, model və
   şrift paket içindədir).
-- **macOS:** `ReflexArena-macOS.zip` — eyni qaydada.
+- **macOS:** `ReflexArena-macOS.zip` — eyni qaydada. İlk açılışda Gatekeeper "naməlum tərtibatçı"
+  deyirsə: fayla sağ klik → **Aç**, və ya `xattr -d com.apple.quarantine reflex_arena`.
 - Rekordlar yazıla bilən qovluqda saxlanır: portativ qovluq yazıla bilirsə orada, yoxsa
   `~/.reflex_arena/rekordlar.txt` (AppImage içi read-only olduğu üçün).
 
@@ -75,7 +111,7 @@ Zəif kompüterlər üçün: `--lite` (640×360 + 4 thread) və ya `--res 640x36
 
 ## İdarəetmə
 
-- **Menyu:** əlini qaldırıb oyun kartının üzərində 1.2 saniyə saxla, və ya `1`–`5` (cari bölmədəki oyun).
+- **Menyu:** əlini qaldırıb oyun kartının üzərində 1.2 saniyə saxla, və ya `1`–`9` (cari bölmədəki oyun).
   Bölməni dəyişmək üçün digər bölmənin adının üzərində əlini saxla və ya `Tab` bas
 - **Oyunda:** `Esc` / `M` — menyuya qayıt, `P` — fasilə. Kadrdan çıxanda (oyunçu görünməyəndə) oyun özü
   dayanır: vaxt getmir, can itmir; qayıdanda davam edir
@@ -83,6 +119,8 @@ Zəif kompüterlər üçün: `--lite` (640×360 + 4 thread) və ya `--res 640x36
   Qayçı — qollar yana açılmış. Klaviatura ilə: `1` / `2` / `3`
 - **Məhbus Dilemması:** düymə üzərində əl saxla, və ya `1` (əməkdaşlıq) / `2` (xəyanət)
 - **Nim:** daşın üzərində əlini saxla — o daş və sağındakıların hamısı götürülür
+- **Digər nəzəriyyə oyunları** (Ultimatum, Qəpik Atma, Monty Hall, İctimai Sərvət): düymə üzərində əlini
+  saxla, və ya ekranda göstərilən rəqəm düymələri (`1`–`5`)
 - **Nəticə ekranı:** "Yenidən" / "Menyu" düymələri (əl ilə), `R` — yenidən, `M` / `Esc` — menyu
 - **Hər yerdə:** `F` — tam ekran, `S` — skeleti göstər/gizlət, `Q` — çıxış
 

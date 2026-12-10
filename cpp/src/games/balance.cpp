@@ -3,6 +3,7 @@
 // çalışır: quşlardan taxtanı qaldırıb-endirərək, daşlardan topu yana yuvarlayaraq qoru.
 // Taxtanı buraxsan və ya top düşsə, bir can gedir və taxtanı yenidən tutmalısan. 3 can var.
 #include "games/sport_util.hpp"
+#include "games/demo.hpp"
 
 #include <cstdio>
 #include <cstdlib>
@@ -28,6 +29,30 @@ public:
     }
     cv::Scalar accent() const override { return {180, 120, 230}; }
     int category() const override { return 2; }
+
+    bool hasDemo() const override { return true; }
+    void drawDemo(cv::Mat& img, cv::Rect r, float t) const override {
+        using namespace demo;
+        static const Anim A = Anim()
+                                  .key(withArms(stand(), -150, 170, -30, 10), 0.6f, 0.15f)    // taxta düz
+                                  .key(withArms(stand(), -150, 145, -30, -15), 0.6f, 0.15f)   // sağ tərəf aşağı
+                                  .key(withArms(stand(), -150, 170, -30, 10), 0.6f, 0.15f)
+                                  .key(withArms(stand(), -150, 195, -30, 35), 0.6f, 0.15f);   // sol tərəf aşağı
+        panel(img, r, A, t, accent(), "Necə oynanır?",
+              {"Əllərini sarı dairələrə gətir — taxtanı tut", "Əllərini qaldırıb-endirərək topu saxla"}, accent(),
+              ui::col::WHITE, [this](cv::Mat& m, const Joints& j, float) {
+                  const cv::Point2f d = j.hand[1] - j.hand[0];
+                  const cv::Point2f a = j.hand[0] - d * 0.18f, b = j.hand[1] + d * 0.18f;
+                  cv::line(m, P(a), P(b), {40, 90, 140}, std::max(3, int(0.22f * j.u)), cv::LINE_AA);
+                  for (int s = 0; s < 2; ++s)
+                      cv::circle(m, P(j.hand[s]), int(0.45f * j.u), ui::col::YELLOW, std::max(1, int(j.u / 14)), cv::LINE_AA);
+                  // Top aşağı tərəfə yuvarlanır
+                  const float tilt = d.y / std::max(1.f, len(d));
+                  const float p = clampf(0.5f + 2.2f * tilt, 0.12f, 0.88f);
+                  const cv::Point2f n(d.y / std::max(1.f, len(d)), -d.x / std::max(1.f, len(d)));
+                  cv::circle(m, P(a + (b - a) * p + n * (0.38f * j.u)), int(0.28f * j.u), accent(), -1, cv::LINE_AA);
+              });
+    }
 
     void drawIcon(cv::Mat& img, cv::Point c, int r) const override {
         const float a = -0.15f;

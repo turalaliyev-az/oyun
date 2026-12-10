@@ -19,6 +19,7 @@ mkdir -p "$APPDIR/usr/bin/models" "$APPDIR/usr/bin/fonts"
 cp "$SRC/cpp/models/rtmpose-s.onnx" "$APPDIR/usr/bin/models/"
 cp "$SRC/cpp/fonts/DejaVuSans.ttf" "$SRC/cpp/fonts/DejaVuSans-Bold.ttf" "$APPDIR/usr/bin/fonts/"
 cp "$SRC/cpp/fonts/LICENSE.txt" "$APPDIR/usr/bin/fonts/"
+cp "$SRC/cpp/models/LICENSE.txt" "$APPDIR/usr/bin/models/"
 
 # 3) Paylaşılan kitabxanaları rekursiv topla (glibc nüvəsi istisna olmaqla)
 copydeps() {

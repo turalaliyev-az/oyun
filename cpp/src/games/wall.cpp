@@ -2,6 +2,7 @@
 // Divar çatanda bədənin bütün görünən nöqtələri boşluğun içində olmalıdır. Boşluq bəzən solda və ya
 // sağda olur — yerini dəyişmək lazımdır. 12 divar, 3 can; divarlar getdikcə sürətlənir.
 #include "games/sport_util.hpp"
+#include "games/demo.hpp"
 
 namespace ra {
 namespace {
@@ -39,6 +40,37 @@ public:
     }
     cv::Scalar accent() const override { return {80, 110, 230}; }
     int category() const override { return 2; }
+
+    bool hasDemo() const override { return true; }
+    void drawDemo(cv::Mat& img, cv::Rect r, float t) const override {
+        using namespace demo;
+        static const Figure target = [] {
+            Figure f = withArms(stand(), 180, 180, 0, 0);
+            f.x = 0.9f;
+            return f;
+        }();
+        static const Anim A = Anim().key(stand(), 0.7f, 0.5f).key(target, 0.6f, 0.9f);
+        panel(img, r, A, t, accent(), "Necə oynanır?",
+              {"Divar yaxınlaşır: bədənini boşluğun formasına sal", "Boşluq yandadırsa, o tərəfə keç"}, accent(),
+              ui::col::WHITE, {}, [](cv::Mat& m, const Joints& j, float) {
+                  // Arxada divar və hədəf pozada boşluq
+                  const float u = j.u;
+                  ui::panel(m, cv::Rect(P(j.ground + cv::Point2f(-2.6f * u, -5.4f * u)), P(j.ground)), {55, 75, 145}, 0.6);
+                  ui::panel(m, cv::Rect(P(j.ground + cv::Point2f(0, -5.4f * u)), P(j.ground + cv::Point2f(2.6f * u, 0))),
+                            {55, 75, 145}, 0.6);
+                  const Joints h = joints(j.ground, u, target);
+                  const cv::Scalar hc(45, 45, 50);
+                  const int th = std::max(3, int(0.55f * u));
+                  cv::circle(m, P(h.head), int(h.headR * 1.5f), hc, -1, cv::LINE_AA);
+                  cv::line(m, P(h.neck), P(h.pelvis), hc, th + int(0.3f * u), cv::LINE_AA);
+                  for (int s = 0; s < 2; ++s) {
+                      cv::line(m, P(h.neck), P(h.elbow[s]), hc, th, cv::LINE_AA);
+                      cv::line(m, P(h.elbow[s]), P(h.hand[s]), hc, th, cv::LINE_AA);
+                      cv::line(m, P(h.pelvis), P(h.knee[s]), hc, th, cv::LINE_AA);
+                      cv::line(m, P(h.knee[s]), P(h.foot[s]), hc, th, cv::LINE_AA);
+                  }
+              });
+    }
 
     void drawIcon(cv::Mat& img, cv::Point c, int r) const override {
         cv::Rect wr(c.x - r, c.y - r, 2 * r, 2 * r);

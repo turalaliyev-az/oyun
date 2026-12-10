@@ -1,6 +1,7 @@
 // Qapıçı: top uzaqdan sənə tərəf vurulur (getdikcə böyüyür). Qapı xəttinə çatanda topu əllərinlə,
 // başınla və ya gövdənlə tut. 20 zərbə; zərbələr getdikcə sürətlənir və künclərə gedir.
 #include "games/sport_util.hpp"
+#include "games/demo.hpp"
 
 namespace ra {
 namespace {
@@ -17,6 +18,28 @@ public:
     cv::Scalar accent() const override { return {230, 130, 60}; }
     int category() const override { return 2; }
 
+    bool hasDemo() const override { return true; }
+    void drawDemo(cv::Mat& img, cv::Rect r, float t) const override {
+        using namespace demo;
+        static const Figure reach[2] = {[] { Figure f = withArms(stand(), 150, 145, -80, -85); f.x = -0.5f; return f; }(),
+                                        [] { Figure f = withArms(stand(), -100, -95, 30, 35); f.x = 0.5f; return f; }()};
+        static const Anim A =
+            Anim().key(stand(), 0.45f, 0.2f).key(reach[0], 0.45f, 0.35f).key(stand(), 0.45f, 0.2f).key(reach[1], 0.45f, 0.35f);
+        const float half = A.duration() / 2;
+        panel(img, r, A, t, accent(), "Necə oynanır?",
+              {"Top gələn tərəfə əlini uzat və tut", "Halqa topun düşəcəyi yeri göstərir"}, accent(), ui::col::WHITE,
+              [half](cv::Mat& m, const Joints& j, float tt) {
+                  const int side = std::fmod(tt, 2 * half) < half ? 0 : 1;
+                  const float c = std::fmod(tt, half) / half;
+                  if (c > 0.8f) return;
+                  const float p = clampf(c / 0.45f, 0.f, 1.f);  // əl 0.45-də hədəfə çatır
+                  const cv::Point2f target = joints(j.ground, j.u, reach[side]).hand[side];
+                  if (p < 1) ui::ring(m, P(target), int(0.45f * j.u), 1.f, ui::col::WHITE, std::max(1, int(j.u / 12)));
+                  const cv::Point2f from = j.ground + cv::Point2f(0, -4.2f * j.u);
+                  sport::drawBall(m, from + (target - from) * p, (0.12f + 0.3f * p) * j.u, p * 8);
+              });
+    }
+
     void drawIcon(cv::Mat& img, cv::Point c, int r) const override {
         const int t = std::max(1, r / 12);
         cv::line(img, {c.x - r, c.y + r / 2}, {c.x - r, c.y - r / 2}, ui::col::WHITE, t, cv::LINE_AA);
@@ -32,6 +55,7 @@ public:
         H_ = s.height;
         sc_ = H_ / 720.f;
         score_ = saves_ = shot_ = streak_ = 0;
+        done_ = saved_ = great_ = false;  // yenidən oynananda əvvəlki oyunun "bitdi" vəziyyəti qalmasın
         flash_ = 0;
         fx_.clear();
         fx_.setScale(sc_);

@@ -6,7 +6,7 @@ qolların özü idarəetmədir.
 | Versiya | Qovluq | Oyunlar | Poza modeli |
 |---------|--------|---------|-------------|
 | Python | `oyun.py` | Refleks Arenası | MediaPipe Pose Landmarker |
-| C++ | [`cpp/`](cpp/README.md) | Hərəkət: Refleks Arenası, Meteor Yağışı, Kristal Kəsici, Poza Ustası. İdman: Top saxla, Məşqçi, Divardan keç, Qapıçı, Balans. Oyun nəzəriyyəsi: Məhbus Dilemması, Daş-Qayçı-Kağız, Nim | RTMPose-s + OpenCV DNN |
+| C++ | [`cpp/`](cpp/README.md) | Hərəkət: Refleks Arenası, Meteor Yağışı, Kristal Kəsici, Poza Ustası, Balon Patlatma, Köstəbək Vurma, Yaddaş Ustası, Ritm Arenası. İdman oyunları: Top saxla, Divardan keç, Qapıçı, Balans, Boks Çuvalı, Basketbol, Cərimə Zərbəsi, Rəqs Meydanı. İdmançılar üçün (ölçmə testləri): Məşqçi, Reaksiya testi, Tullanma, Çeviklik, Sürət, Tarazlıq testi, Push-up Sayğacı, Plank Taymeri, Əyilmə Testi. Oyun nəzəriyyəsi: Məhbus Dilemması, Daş-Qayçı-Kağız, Nim, Ultimatum Oyunu, Qəpik Atma, Monty Hall, İctimai Sərvət | RTMPose-s + OpenCV DNN |
 
 ## Hazır proqramı yüklə
 
@@ -15,6 +15,8 @@ qolların özü idarəetmədir.
 - **Windows 10/11:** `ReflexArena-Windows-x64.zip` — açın və `reflex_arena.exe`-ni işə salın
   (SmartScreen xəbərdarlıq etsə: "Ətraflı məlumat" → "Hər halda işə sal"). Ətraflı: zip-in içindəki `OXU.txt`.
 - **Linux:** `ReflexArena-x86_64.AppImage` — `chmod +x ReflexArena-x86_64.AppImage` və işə salın.
+- **macOS:** `ReflexArena-macOS.zip` — açın və `reflex_arena`nı işə salın. İlk dəfə "naməlum tərtibatçı"
+  xəbərdarlığı çıxarsa: fayla sağ klik → **Aç**, və ya terminalda `xattr -d com.apple.quarantine reflex_arena`.
 
 Yalnız veb-kamera lazımdır, başqa heç nə quraşdırmaq lazım deyil.
 
@@ -40,3 +42,6 @@ bax: [.github/workflows/build.yml](.github/workflows/build.yml).
 
 - `pose_landmarker_lite.task` — [MediaPipe Pose Landmarker](https://ai.google.dev/edge/mediapipe/solutions/vision/pose_landmarker) (Google, Apache-2.0)
 - `cpp/models/rtmpose-s.onnx` — [RTMPose-s](https://github.com/open-mmlab/mmpose/tree/main/projects/rtmpose) (OpenMMLab, Apache-2.0)
+
+Lisenziyalar: kod — [MIT](LICENSE), RTMPose modeli — Apache-2.0 (`cpp/models/LICENSE.txt`),
+şriftlər — DejaVu (`cpp/fonts/LICENSE.txt`).

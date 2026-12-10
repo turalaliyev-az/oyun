@@ -45,6 +45,27 @@ add_executable(reflex_arena
   src/games/wall.cpp
   src/games/goalie.cpp
   src/games/balance.cpp
+  src/games/reaction.cpp
+  src/games/jump.cpp
+  src/games/agility.cpp
+  src/games/speed.cpp
+  src/games/stance.cpp
+  src/games/demo.cpp
+  src/games/balloons.cpp
+  src/games/mole.cpp
+  src/games/memory.cpp
+  src/games/rhythm.cpp
+  src/games/boxing.cpp
+  src/games/basket.cpp
+  src/games/penalty.cpp
+  src/games/dance.cpp
+  src/games/pushup.cpp
+  src/games/plank.cpp
+  src/games/flex.cpp
+  src/games/ultimatum.cpp
+  src/games/pennies.cpp
+  src/games/monty.cpp
+  src/games/publicgoods.cpp
 )
 target_include_directories(reflex_arena PRIVATE src)
 target_link_libraries(reflex_arena PRIVATE ${RA_OPENCV_LIBS})
