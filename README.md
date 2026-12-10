@@ -35,6 +35,10 @@ Başlamaq üçün iki əlini çiyinlərindən yuxarı qaldırıb 1 saniyə saxla
 
 Yığmaq, işə salmaq və idarəetmə: [cpp/README.md](cpp/README.md). Performans bayraqları:
 `--backend cpu|opencl|opencl_fp16`, `--threads N`, `--bench N`, `--res`, `--lite` — ətraflı: [cpp/README.md](cpp/README.md).
+
+Yenilik: `C` — animasiyalı xarakter seçimi (6 xarakter), `V` — görünüş rejimi. Default **Arena**:
+kamera qarşısında özünü görmək lazım deyil — oyunçu virtual meydanda seçdiyi xarakter kimi görünür;
+kadrdan çıxanda müvəqqəti kamera açılır.
 Hazır paketlər (Linux AppImage, Windows zip, macOS) GitHub Actions ilə yığılır —
 bax: [.github/workflows/build.yml](.github/workflows/build.yml).
 

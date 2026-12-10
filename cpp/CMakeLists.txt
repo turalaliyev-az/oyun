@@ -33,6 +33,7 @@ add_executable(reflex_arena
   src/main.cpp
   src/pose.cpp
   src/ui.cpp
+  src/avatar.cpp
   src/games/reflex.cpp
   src/games/meteor.cpp
   src/games/slicer.cpp

@@ -59,7 +59,7 @@ hərəkəti göstərir (geri sayım 5 saniyədir); testlərin gözləmə anları
 Reaksiya vaxtına kameranın və AI-nın gecikməsi də daxildir (~50–100 ms), ona görə nəticələri eyni kompüterdə
 müqayisə etmək düzgündür.
 
-Rekordlar `build/rekordlar.txt` faylında saxlanır.
+Rekordlar `build/rekordlar.txt`, xarakter və görünüş ayarları `build/ayarlar.txt` faylında saxlanır.
 
 ## Yığmaq və işə salmaq
 
@@ -123,6 +123,11 @@ Zəif kompüterlər üçün: `--lite` (640×360 + 4 thread) və ya `--res 640x36
   saxla, və ya ekranda göstərilən rəqəm düymələri (`1`–`5`)
 - **Nəticə ekranı:** "Yenidən" / "Menyu" düymələri (əl ilə), `R` — yenidən, `M` / `Esc` — menyu
 - **Hər yerdə:** `F` — tam ekran, `S` — skeleti göstər/gizlət, `Q` — çıxış
+- **Xarakter:** menyuda `C` — 6 animasiyalı xarakterdən birini seç (əlini kartın üzərində saxla və ya `1`–`6`).
+  Seçim yadda qalır; oyunda həmin xarakter kimi görünürsən.
+- **Görünüş:** `V` — rejim dəyişdir: **Arena** (virtual meydan + xarakter; kamera görünmür — default.
+  Oyunçu kadrdan çıxanda müvəqqəti kamera açılır), **Kamera** (adi görüntü), **Arena+PİP**
+  (köşədə kiçik kamera önizlemesi)
 
 ## Quruluş
 
@@ -131,6 +136,7 @@ src/main.cpp          kamera, menyu, geri sayım, nəticə ekranı, rekordlar
 src/pose.cpp/.hpp     RTMPose (ONNX) + OpenCV DNN, oyunçunun izlənməsi, One Euro filtri
 src/input.hpp         pozadan əllərə/sürətə çevirmə, atlanan AI kadrları üçün proqnoz
 src/ui.cpp/.hpp       mətn (FreeType), panellər, hissəcik effektləri
+src/avatar.cpp/.hpp   virtual arena fonu və animasiyalı xarakterlər (6 stil)
 src/games/game.hpp    bütün oyunların ümumi interfeysi
 src/games/*.cpp       hər oyun ayrıca faylda
 models/rtmpose-s.onnx bədən pozası modeli

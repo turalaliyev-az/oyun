@@ -20,9 +20,11 @@ Kameradan 1.5–2 metr, idman oyunlarında 2.5–3 metr aralı durun.
 - Menyu: əlini qaldırıb oyun kartının üzərində saxla, və ya 1–9 düymələri; Tab — növbəti bölmə
 - Oyunda: P — fasilə, Esc / M — menyuya qayıt
 - Hər yerdə: F — tam ekran, S — skelet, Q — çıxış
+- Menyuda C — xarakter seçimi (6 animasiyalı xarakter; əl ilə və ya 1–6)
+- V — görünüş: Arena (virtual meydan, kamera görünmür — default) / Kamera / Arena+PİP
 
 Kamera tapılmırsa: reflex_arena.exe --camera 1
 Kompüter zəifdirsə: reflex_arena.exe --lite
 (Əmr sətrindən işə salmaq üçün: qovluqda Shift + sağ klik → "PowerShell pəncərəsini burada aç")
 
-Rekordlar exe-nin yanındakı rekordlar.txt faylında saxlanır.
+Rekordlar exe-nin yanındakı rekordlar.txt, xarakter və görünüş ayarları ayarlar.txt faylında saxlanır.

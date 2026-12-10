@@ -9,6 +9,7 @@
 #include "games/game.hpp"
 #include "input.hpp"
 #include "pose.hpp"
+#include "avatar.hpp"
 #include "ui.hpp"
 
 #include <opencv2/core/ocl.hpp>
@@ -76,9 +77,9 @@ std::string findModel(const std::string& arg) {
     return "";
 }
 
-// Rekord faylı: exe qovluğu yazıla biləndə orada (portativ rejim), əks halda ~/.reflex_arena
-// (məs. AppImage read-only squashfs içindən işləyəndə).
-fs::path recordsPath() {
+// Yazıla bilən məlumat qovluğu: exe qovluğu yazıla bilirsə orası (portativ rejim),
+// əks halda ~/.reflex_arena (məs. AppImage read-only squashfs içindən işləyəndə).
+fs::path dataDir() {
     const fs::path dir = exeDir();
     const fs::path probe = dir / ".ra_write_test";
     std::ofstream t(probe);
@@ -86,16 +87,44 @@ fs::path recordsPath() {
         t.close();
         std::error_code ec;
         fs::remove(probe, ec);
-        return dir / "rekordlar.txt";
+        return dir;
     }
     const char* home = std::getenv("HOME");
     if (home && *home) {
         const fs::path hd = fs::path(home) / ".reflex_arena";
         std::error_code ec;
         fs::create_directories(hd, ec);
-        return hd / "rekordlar.txt";
+        return hd;
     }
-    return "rekordlar.txt";
+    return fs::current_path();
+}
+fs::path recordsPath() { return dataDir() / "rekordlar.txt"; }
+fs::path settingsPath() { return dataDir() / "ayarlar.txt"; }
+
+// Xarakter/görünüş ayarları (ayarlar.txt)
+struct Settings {
+    int avatar = 0;  // seçilmiş xarakter
+    int view = 1;    // 0 kamera, 1 arena, 2 arena+pip
+};
+
+Settings loadSettings(const fs::path& f) {
+    Settings st;
+    std::ifstream in(f);
+    std::string line;
+    while (std::getline(in, line)) {
+        const auto eq = line.find('=');
+        if (eq == std::string::npos) continue;
+        const int v = std::atoi(line.c_str() + eq + 1);
+        if (line.compare(0, eq, "avatar") == 0) st.avatar = v;
+        else if (line.compare(0, eq, "gorunus") == 0) st.view = v;
+    }
+    return st;
+}
+
+void saveSettings(const fs::path& f, const Settings& st) {
+    std::ofstream out(f);
+    out << "avatar=" << st.avatar << std::endl;
+    out << "gorunus=" << st.view << std::endl;
 }
 
 // Hər oyunun ən yaxşı nəticəsi sadə mətn faylında saxlanır: "<id> <xal>"
@@ -154,6 +183,42 @@ void drawHands(cv::Mat& img, const Input& in, float s) {
         cv::circle(img, P(h.pos), int(8 * s), ui::col::WHITE, -1, cv::LINE_AA);
     }
 }
+
+// Dev aləti: nümunə poza ilə arena + xarakter + ikonları PNG-yə yaz (kamera/pəncərə lazım deyil).
+int renderTest(const std::string& out) {
+    cv::Mat img(720, 1280, CV_8UC3);
+    avatar::arena(img, cv::Scalar(90, 140, 255), 1.2f);
+    Pose p;
+    p.valid = true;
+    auto set = [&](int i, float x, float y) {
+        p.kp[i] = {x, y};
+        p.score[i] = 1.f;
+    };
+    set(NOSE, 640, 240);
+    set(L_EAR, 610, 225);
+    set(R_EAR, 670, 225);
+    set(L_SHOULDER, 560, 300);
+    set(R_SHOULDER, 720, 300);
+    set(L_ELBOW, 500, 430);
+    set(R_ELBOW, 780, 400);
+    set(L_WRIST, 470, 560);
+    set(R_WRIST, 800, 520);
+    set(L_HIP, 600, 520);
+    set(R_HIP, 680, 520);
+    set(L_KNEE, 590, 640);
+    set(R_KNEE, 690, 640);
+    set(L_ANKLE, 585, 720);
+    set(R_ANKLE, 695, 720);
+    avatar::draw(img, p, 2, 1.f);
+    const int n = avatar::STYLE_COUNT;
+    const int cw = img.cols / n;
+    for (int i = 0; i < n; ++i) {
+        avatar::icon(img, {cw * i + cw / 2, 600}, 95, i);
+        ui::textMid(img, avatar::styleName(i), {cw * i + cw / 2, 700}, 22, ui::col::WHITE);
+    }
+    return cv::imwrite(out, img) ? 0 : 1;
+}
+
 
 bool openCamera(cv::VideoCapture& cap, int index, int w, int h) {
     cap.release();
@@ -278,6 +343,7 @@ private:
     void startGame(int idx);
     bool handleKey(int key);
     void menu(cv::Mat& f, float dt);
+    void avatarPicker(cv::Mat& f, float dt);
     void countdown(cv::Mat& f);
     void playing(cv::Mat& f, float dt);
     void result(cv::Mat& f, float dt);
@@ -285,6 +351,11 @@ private:
 
     std::vector<std::unique_ptr<Game>> games_;
     std::vector<HoverButton> cards_;  // games_ ilə eyni indekslər
+    std::vector<HoverButton> avatarCards_;  // xarakter seçim kartları
+    bool avatarPicker_ = false;
+    int avatar_ = 0;   // seçilmiş xarakter
+    int view_ = 1;     // 0 kamera, 1 arena, 2 arena+pip
+    fs::path settingsFile_;
     HoverButton btnAgain_, btnMenu_, tabs_[CATEGORIES];
     int category_ = 0;  // menyu sırası: 0 = hərəkət, 1 = idman oyunları, 2 = idmançılar üçün, 3 = oyun nəzəriyyəsi
     std::unique_ptr<Records> rec_;
@@ -330,6 +401,31 @@ void App::startGame(int idx) {
 }
 
 bool App::handleKey(int k) {
+    if (avatarPicker_) {
+        if (k == 27 || k == 'c' || k == 'C') {
+            avatarPicker_ = false;
+            return true;
+        }
+        if (k >= '1' && k <= '6') {
+            avatar_ = k - '1';
+            saveSettings(settingsFile_, Settings{avatar_, view_});
+            avatarPicker_ = false;
+            return true;
+        }
+        return true;  // seçim ekranında başqa düymələr yeyilir
+    }
+    if (k == 'c' || k == 'C') {
+        if (state_ == State::MENU) {
+            avatarPicker_ = !avatarPicker_;
+            for (auto& b : avatarCards_) b.progress = 0;
+        }
+        return true;
+    }
+    if (k == 'v' || k == 'V') {
+        view_ = (view_ + 1) % 3;
+        saveSettings(settingsFile_, Settings{avatar_, view_});
+        return true;
+    }
     if (k == 'q' || k == 'Q') return false;
     if (k == 27) {  // Esc
         if (state_ == State::MENU) return false;
@@ -363,6 +459,10 @@ void App::menu(cv::Mat& f, float dt) {
     using namespace ui;
     const int W = f.cols, H = f.rows;
     const float s = s_;
+    if (avatarPicker_) {
+        avatarPicker(f, dt);
+        return;
+    }
     panel(f, {0, 0, W, H}, col::PANEL, 0.35);
     textMid(f, "REFLEX ARENA", {W / 2, int(0.075f * H)}, int(50 * s), col::WHITE);
 
@@ -455,10 +555,51 @@ void App::menu(cv::Mat& f, float dt) {
         text(f, "Rekord: " + (best > 0 ? g.formatScore(best) : std::string("—")),
              {cx, r.y + r.height - int((twoRows ? 14 : 16) * s)}, int((twoRows ? 17 : 21) * s * fs), ac, CENTER);
     }
-    textMid(f, "F: tam ekran     S: skelet     P: fasilə (oyunda)     Q / Esc: çıxış", {W / 2, int(0.965f * H)}, int(18 * s), col::GREY,
-            false);
+    textMid(f, "C: xarakter   V: görünüş   F: tam ekran   S: skelet   P: fasilə   Q / Esc: çıxış",
+            {W / 2, int(0.965f * H)}, int(18 * s), col::GREY, false);
     if (chosen >= 0) startGame(chosen);
 }
+
+// Xarakter seçim ekranı: 6 kart, əllə və ya 1-6 ilə
+void App::avatarPicker(cv::Mat& f, float dt) {
+    using namespace ui;
+    const int W = f.cols, H = f.rows;
+    const float s = s_;
+    panel(f, {0, 0, W, H}, col::PANEL, 0.85);
+    textMid(f, "XARAKTER SEÇ", {W / 2, int(0.08f * H)}, int(44 * s), col::WHITE);
+    const int cols = 3;
+    const int cw = int(0.24f * W), ch = int(0.36f * H);
+    const int gapX = int(0.045f * W), gapY = int(0.04f * H);
+    const int x0 = (W - cols * cw - (cols - 1) * gapX) / 2;
+    const int y0 = int(0.16f * H);
+    int chosen = -1;
+    for (int i = 0; i < avatar::STYLE_COUNT; ++i) {
+        const int cx = x0 + (i % cols) * (cw + gapX);
+        const int cy = y0 + (i / cols) * (ch + gapY);
+        HoverButton& b = avatarCards_[i];
+        b.rect = cv::Rect(cx, cy, cw, ch);
+        if (b.update(in_, dt, 0.8f)) chosen = i;
+        panel(f, b.rect, col::PANEL, 0.9, int(16 * s));
+        roundRect(f, b.rect, int(16 * s), i == avatar_ ? col::GREEN : col::GREY,
+                  std::max(2, int((b.progress > 0 ? 5 : 2) * s)));
+        if (b.progress > 0)
+            ring(f, {b.rect.x + cw / 2, b.rect.y + ch / 2}, int(0.32f * ch), b.progress, col::WHITE,
+                 std::max(2, int(5 * s)));
+        avatar::icon(f, {b.rect.x + cw / 2, b.rect.y + int(0.40f * ch)}, int(0.30f * ch), i);
+        textMid(f, avatar::styleName(i), {b.rect.x + cw / 2, b.rect.y + int(0.88f * ch)}, int(24 * s),
+                i == avatar_ ? col::GREEN : col::WHITE);
+        textMid(f, std::to_string(i + 1), {b.rect.x + int(22 * s), b.rect.y + int(24 * s)}, int(18 * s), col::BLACK,
+                true, false);
+    }
+    textMid(f, "Əlini kartın üzərində saxla  ·  1–6: seç  ·  Esc / C: bağla", {W / 2, int(0.95f * H)}, int(20 * s),
+            col::GREY, false);
+    if (chosen >= 0) {
+        avatar_ = chosen;
+        saveSettings(settingsFile_, Settings{avatar_, view_});
+        avatarPicker_ = false;
+    }
+}
+
 
 void App::countdown(cv::Mat& f) {
     using namespace ui;
@@ -562,6 +703,7 @@ int App::run(int argc, char** argv) {
     int threads = 0;       // 0 = OpenCV default
     int benchFrames = 0;   // >0: N kadr işlə, statistikanı çap et, çıx
     int camW = 1280, camH = 720;
+    std::string renderTestOut;
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if ((a == "--camera" || a == "-c") && i + 1 < argc) {
@@ -602,13 +744,16 @@ int App::run(int argc, char** argv) {
             benchFrames = std::atoi(argv[++i]);
         } else if (a == "--fullscreen") {
             fullscreen_ = true;
+        } else if (a == "--render-test" && i + 1 < argc) {
+            renderTestOut = argv[++i];
         } else if (a == "--help" || a == "-h") {
             std::cout << "İstifadə: " << argv[0] << " [--camera N] [--model fayl.onnx] [--fullscreen]\n"
                       << "  --res 1280x720|960x540|640x360  kamera çözünürlüyü (FPS-ə görə avtomatik dəyişir)\n"
                       << "  --lite                           zəif PC profili (640x360 + 4 thread)\n"
                       << "  --backend cpu|opencl|opencl_fp16  AI backend (default: cpu)\n"
                       << "  --threads N                        AI üçün thread sayı (default: OpenCV)\n"
-                      << "  --bench N                          N kadr işlə, performans statistikasını çap et, çıx\n";
+                      << "  --bench N                          N kadr işlə, performans statistikasını çap et, çıx\n"
+                      << "  --render-test fayl.png           nümunə arena+xarakter şəklini yaz, çıx\n";
             return 0;
         }
     }
@@ -630,6 +775,7 @@ int App::run(int argc, char** argv) {
     }
     std::cout << (ui::initFonts(exeDir().string()) ? "Şrift: " + ui::fontBackend() + "\n"
                                                     : "Şrift: Hershey (Azərbaycan hərfləri olmadan)\n");
+    if (!renderTestOut.empty()) return renderTest(renderTestOut);
 
     // --camera verilməyibsə: 0 yoxdursa işləyən ilk kameranı tap
     cv::VideoCapture cap;
@@ -688,7 +834,12 @@ int App::run(int argc, char** argv) {
     games_.push_back(makeMontyGame());
     games_.push_back(makePublicGoodsGame());
     cards_.resize(games_.size());
+    avatarCards_.resize(avatar::STYLE_COUNT);
     rec_ = std::make_unique<Records>(recordsPath());
+    settingsFile_ = settingsPath();
+    Settings st = loadSettings(settingsFile_);
+    avatar_ = std::max(0, std::min(st.avatar, avatar::STYLE_COUNT - 1));
+    view_ = std::max(0, std::min(st.view, 2));
 
     cv::namedWindow(WIN, cv::WINDOW_NORMAL);
     bool firstFrame = true;
@@ -803,7 +954,17 @@ int App::run(int argc, char** argv) {
         buildInput(in_, pose, dt, frame.size());
         stateTime_ += dt;
 
-        if (showSkeleton_ || state_ != State::PLAYING) drawSkeleton(frame, in_.pose, s_);
+        // --- Fon: virtual arena (kamera görünmür) və ya adi kamera. Oyunçu kadrdan çıxanda
+        //     arena müvəqqəti kameraya keçir ki, oyunçu özünü yenidən tapa bilsin.
+        const bool arenaOn = view_ >= 1 && in_.pose.valid;
+        if (arenaOn) {
+            const cv::Scalar ac = state_ == State::MENU ? CATEGORY_COLORS[category_] : cur_->accent();
+            avatar::arena(frame, ac, stateTime_);
+            avatar::draw(frame, in_.pose, avatar_, s_);
+            if (showSkeleton_) drawSkeleton(frame, in_.pose, s_);
+        } else if (showSkeleton_ || state_ != State::PLAYING) {
+            drawSkeleton(frame, in_.pose, s_);
+        }
 
         switch (state_) {
             case State::MENU: menu(frame, dt); break;
@@ -832,6 +993,14 @@ int App::run(int argc, char** argv) {
             }
         }
 
+        if (view_ == 2 && in_.pose.valid) {  // Arena+PİP: köşədə kiçik kamera önizlemesi
+            cv::Mat pip;
+            cv::flip(raw, pip, 1);
+            cv::resize(pip, pip, cv::Size(int(0.24f * frame.cols), int(0.24f * frame.rows)));
+            const int px = frame.cols - pip.cols - int(10 * s_), py = frame.rows - pip.rows - int(10 * s_);
+            cv::rectangle(frame, {px - 2, py - 2, pip.cols + 4, pip.rows + 4}, ui::col::GREY, 2);
+            pip.copyTo(frame(cv::Rect(px, py, pip.cols, pip.rows)));
+        }
         cv::imshow(WIN, frame);
         int key = cv::waitKey(1);
         if (key >= 0 && !handleKey(key & 0xFF)) break;
